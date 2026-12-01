@@ -7,6 +7,8 @@ const { createParkingLimiter } = require('../middleware/rateLimiters');
 
 // Чтение открыто всем
 router.get('/', parkingsController.getAllParkings);
+// Маркеры для карты; объявлен до '/:id', иначе слово map разбиралось бы как id
+router.get('/map', parkingsController.getParkingsMap);
 router.get('/:id', validateIntegerId('id'), parkingsController.getParkingById);
 // Запись — только для авторизованных; создание дополнительно ограничено по частоте
 router.post('/', authenticateToken, createParkingLimiter, parkingsController.createParking);

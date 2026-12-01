@@ -406,8 +406,8 @@ test('TC-22 Маршруты: GET /:id возвращает parkings с назв
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.parkingIds, [fx.rp1.id, fx.rp2.id]);
   assert.deepEqual(res.body.parkings, [
-    { id: fx.rp1.id, name: fx.rp1.name, city: fx.rp1.city, country: fx.rp1.country },
-    { id: fx.rp2.id, name: fx.rp2.name, city: fx.rp2.city, country: fx.rp2.country },
+    { id: fx.rp1.id, name: fx.rp1.name, city: fx.rp1.city, country: fx.rp1.country, latitude: null, longitude: null },
+    { id: fx.rp2.id, name: fx.rp2.name, city: fx.rp2.city, country: fx.rp2.country, latitude: null, longitude: null },
   ]);
 });
 
@@ -487,4 +487,112 @@ test('TC-28 Auth: GET /api/auth/me с токеном → 200 и без поля 
   assert.equal(me.username, users.user.username);
   assert.ok(!('password' in me));
   assert.ok(!JSON.stringify(res.body).includes('not-a-real-hash'));
+});
+
+// ---------------------------------------------------------------- Координаты и карта
+
+// Для создания через API берём пользователя other: лимит создания стоянок считается
+// по пользователю (10 за 10 минут), а у user часть лимита уже потрачена выше
+test('TC-29 Стоянки: создание с координатами → в ответе числа (строки приводятся)', async () => {
+  const created = await api('/api/parkings', {
+    method: 'POST',
+    token: tokens.other,
+    body: parkingBody({ name: `Coords ${suffix}`, latitude: '53.9', longitude: 27.5667 }),
+  });
+  assert.equal(created.status, 201);
+  assert.strictEqual(created.body.latitude, 53.9); // строка "53.9" → число
+  assert.strictEqual(created.body.longitude, 27.5667);
+
+  // из базы DECIMAL тоже читается числом
+  const read = await api(`/api/parkings/${created.body.id}`);
+  assert.strictEqual(read.body.latitude, 53.9);
+  assert.strictEqual(read.body.longitude, 27.5667);
+
+  // PUT с null/пустой строкой сбрасывает пару координат
+  const reset = await api(`/api/parkings/${created.body.id}`, {
+    method: 'PUT',
+    token: tokens.other,
+    body: parkingBody({ name: `Coords ${suffix}`, latitude: null, longitude: '' }),
+  });
+  assert.equal(reset.status, 200);
+  assert.strictEqual(reset.body.latitude, null);
+  assert.strictEqual(reset.body.longitude, null);
+});
+
+test('TC-30 Стоянки: только latitude без longitude → 400', async () => {
+  const res = await api('/api/parkings', {
+    method: 'POST',
+    token: tokens.other,
+    body: parkingBody({ latitude: 53.9 }),
+  });
+  assertBadRequest(res, 'парой');
+});
+
+test('TC-31 Стоянки: latitude = 91 → 400', async () => {
+  const res = await api('/api/parkings', {
+    method: 'POST',
+    token: tokens.other,
+    body: parkingBody({ latitude: 91, longitude: 10 }),
+  });
+  assertBadRequest(res, 'latitude');
+});
+
+test('TC-32 Карта: GET /api/parkings/map отдаёт только стоянки с координатами, фильтр country работает', async () => {
+  const MAP_COUNTRY = `${COUNTRY}-map`;
+  const withShower = await makeParking({
+    name: `Map A ${suffix}`, country: MAP_COUNTRY, hasShower: true, latitude: 52.1, longitude: 11.6,
+  });
+  const noShower = await makeParking({
+    name: `Map B ${suffix}`, country: MAP_COUNTRY, hasShower: false, latitude: -33.5, longitude: 151.25,
+  });
+  await makeParking({ name: `Map C ${suffix}`, country: MAP_COUNTRY }); // без координат
+
+  const res = await api(`/api/parkings/map?country=${encodeURIComponent(MAP_COUNTRY)}`);
+  assert.equal(res.status, 200);
+  assert.ok(Array.isArray(res.body));
+  assert.deepEqual(res.body.map((m) => m.id), [withShower.id, noShower.id]);
+  // Только нужные поля, числа вместо строк; владелец и email не отдаются
+  for (const m of res.body) {
+    assert.deepEqual(Object.keys(m).sort(), [
+      'city', 'country', 'id', 'latitude', 'longitude', 'name', 'pricePerNight',
+    ]);
+    assert.equal(typeof m.latitude, 'number');
+    assert.equal(typeof m.longitude, 'number');
+    assert.equal(typeof m.pricePerNight, 'number');
+  }
+  assert.equal(res.body[0].pricePerNight, 12.5);
+  assert.ok(!JSON.stringify(res.body).includes(users.user.email));
+
+  // Фильтр удобств работает так же, как в списке; false недопустимо
+  const shower = await api(`/api/parkings/map?country=${encodeURIComponent(MAP_COUNTRY)}&hasShower=true`);
+  assert.deepEqual(shower.body.map((m) => m.id), [withShower.id]);
+  assert.equal((await api('/api/parkings/map?hasShower=false')).status, 400);
+
+  // Страна, где координат нет ни у одной стоянки, — пустой массив; без фильтра — только с координатами
+  const empty = await api(`/api/parkings/map?country=${encodeURIComponent(COUNTRY)}`);
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.body, []);
+  const all = await api('/api/parkings/map');
+  assert.equal(all.status, 200);
+  assert.ok(all.body.length <= 500);
+  assert.ok(all.body.every((m) => m.latitude !== null && m.longitude !== null));
+});
+
+test('TC-33 Маршруты: GET /api/routes/:id отдаёт координаты стоянок в порядке parkingIds', async () => {
+  const a = await makeParking({ name: `RouteGeoA ${suffix}`, latitude: 51.9028, longitude: 19.5958 });
+  const b = await makeParking({ name: `RouteGeoB ${suffix}` }); // без координат
+  // порядок parkingIds намеренно не совпадает с порядком id
+  const created = await api('/api/routes', {
+    method: 'POST',
+    token: tokens.user,
+    body: routeBody({ title: `Geo route ${suffix}`, parkingIds: [b.id, a.id] }),
+  });
+  assert.equal(created.status, 201);
+
+  const res = await api(`/api/routes/${created.body.id}`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.parkings, [
+    { id: b.id, name: b.name, city: b.city, country: b.country, latitude: null, longitude: null },
+    { id: a.id, name: a.name, city: a.city, country: a.country, latitude: 51.9028, longitude: 19.5958 },
+  ]);
 });

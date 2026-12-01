@@ -45,6 +45,10 @@ module.exports = (sequelize, DataTypes) => {
       hasShower: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       hasSecurity: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       hasCafe: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+      // Координаты на карте (градусы). PostgreSQL отдаёт DECIMAL строкой, в число их переводит
+      // serializeParking; задаются только парой (проверяет parkingInput), null — не заданы
+      latitude: { type: DataTypes.DECIMAL(9, 6), allowNull: true },
+      longitude: { type: DataTypes.DECIMAL(9, 6), allowNull: true },
       // Владелец берётся из токена, из тела запроса не принимается
       userId: {
         type: DataTypes.INTEGER,

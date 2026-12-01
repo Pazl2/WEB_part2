@@ -53,6 +53,10 @@ module.exports = {
   PARKING_CAPACITY_MIN: 1,
   PARKING_CAPACITY_MAX: 1000,
   PARKING_SORTS: ['new', 'old', 'price_asc', 'price_desc'],
+  // Координаты стоянки (градусы) и максимум маркеров в ответе GET /api/parkings/map
+  PARKING_LAT_MAX: 90,
+  PARKING_LNG_MAX: 180,
+  PARKING_MAP_LIMIT: 500,
 
   // --- Маршруты (Route) ---
   ROUTE_DIFFICULTIES: ['Лёгкий', 'Средний', 'Сложный'],

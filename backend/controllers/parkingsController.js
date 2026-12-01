@@ -2,7 +2,11 @@ const { Op } = require('sequelize');
 const { Parking, User, Route } = require('../models');
 const L = require('../config/limits');
 const { canModify } = require('../utils/permissions');
-const { serializeParking, serializeParkings } = require('../utils/serializeParking');
+const {
+  serializeParking,
+  serializeParkings,
+  serializeParkingMarkers,
+} = require('../utils/serializeParking');
 const { parseParkingInput } = require('../utils/parkingInput');
 
 // Владелец подгружается всегда, но только id и username (email наружу не отдаём)
@@ -126,6 +130,46 @@ async function getAllParkings(req, res, next) {
   }
 }
 
+// GET /api/parkings/map?country=&hasShower=true&hasSecurity=true&hasCafe=true
+// Компактный ответ для маркеров карты: массив { id, name, city, country, pricePerNight,
+// latitude, longitude } только по стоянкам с заданными координатами, не больше
+// PARKING_MAP_LIMIT записей. Владелец (и его email) и прочие поля не отдаются.
+async function getParkingsMap(req, res, next) {
+  try {
+    const { country } = req.query;
+    if (
+      country !== undefined &&
+      (typeof country !== 'string' || !country.trim() || country.length > L.PARKING_COUNTRY_MAX)
+    ) {
+      return res.status(400).json({ error: 'Некорректный параметр country' });
+    }
+
+    // Координаты задаются парой, но проверяем оба поля на случай ручных правок в БД
+    const where = { latitude: { [Op.ne]: null }, longitude: { [Op.ne]: null } };
+    if (country !== undefined) where.country = country.trim();
+
+    // Удобства: как в списке, фильтр включается только значением 'true'
+    for (const flag of ['hasShower', 'hasSecurity', 'hasCafe']) {
+      const value = req.query[flag];
+      if (value === undefined) continue;
+      if (value !== 'true') {
+        return res.status(400).json({ error: `Параметр ${flag}: допустимо только значение true` });
+      }
+      where[flag] = true;
+    }
+
+    const rows = await Parking.findAll({
+      where,
+      attributes: ['id', 'name', 'city', 'country', 'pricePerNight', 'latitude', 'longitude'],
+      order: [['id', 'ASC']],
+      limit: L.PARKING_MAP_LIMIT,
+    });
+    res.status(200).json(serializeParkingMarkers(rows));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function getParkingById(req, res, next) {
   try {
     const parking = await findWithOwner(req.params.id);
@@ -205,6 +249,7 @@ async function deleteParking(req, res, next) {
 
 module.exports = {
   getAllParkings,
+  getParkingsMap,
   getParkingById,
   createParking,
   updateParking,

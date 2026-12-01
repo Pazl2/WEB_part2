@@ -3,7 +3,8 @@ const L = require('../config/limits');
 // Разбор и проверка тела запроса для стоянок (по образцу postInput.js).
 // Возвращает { value } или { error } (текст для ответа 400). Ничего не обрезает молча.
 // Поле userId из тела запроса НЕ читается: владелец берётся из токена.
-// PUT — полная замена: не переданные необязательные поля получают значения по умолчанию.
+// PUT — полная замена: не переданные необязательные поля получают значения по умолчанию
+// (для координат это null: если их не передать, они сбрасываются).
 
 // Обязательная строка: trim, непустая, не длиннее max
 function requiredString(value, label, max) {
@@ -67,6 +68,36 @@ function parseFlag(value, label) {
   return { value };
 }
 
+// Одна координата: число или строка вида "53.9". undefined, null и пустая строка дают null
+// (координата не задана). Значение округляется до 6 знаков, как в колонке DECIMAL(9, 6).
+function parseCoordinate(value, label, max) {
+  if (value === undefined || value === null) return { value: null };
+  if (typeof value === 'string' && !value.trim()) return { value: null };
+  const isNumber = typeof value === 'number' && Number.isFinite(value);
+  const isString = typeof value === 'string' && /^[+-]?\d{1,3}(\.\d{1,15})?$/.test(value.trim());
+  if (!isNumber && !isString) {
+    return { error: `Поле ${label} должно быть числом` };
+  }
+  const n = Number(value);
+  if (n < -max || n > max) {
+    return { error: `Поле ${label}: от -${max} до ${max}` };
+  }
+  // + 0 убирает отрицательный ноль (-0)
+  return { value: Math.round(n * 1e6) / 1e6 + 0 };
+}
+
+// Координаты задаются парой: оба значения или ни одного (тогда координаты сбрасываются)
+function parseCoordinates(body) {
+  const lat = parseCoordinate(body.latitude, 'latitude (широта)', L.PARKING_LAT_MAX);
+  if (lat.error) return lat;
+  const lng = parseCoordinate(body.longitude, 'longitude (долгота)', L.PARKING_LNG_MAX);
+  if (lng.error) return lng;
+  if ((lat.value === null) !== (lng.value === null)) {
+    return { error: 'Координаты задаются парой: укажите и latitude, и longitude, либо ни одного' };
+  }
+  return { latitude: lat.value, longitude: lng.value };
+}
+
 function parseParkingInput(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { error: 'Тело запроса должно быть JSON-объектом' };
@@ -90,6 +121,11 @@ function parseParkingInput(body) {
     if (result.error) return { error: result.error };
     value[key] = result.value;
   }
+
+  const coords = parseCoordinates(body);
+  if (coords.error) return { error: coords.error };
+  value.latitude = coords.latitude;
+  value.longitude = coords.longitude;
   return { value };
 }
 
