@@ -1,5 +1,5 @@
 const { Op } = require('sequelize');
-const { Parking, User } = require('../models');
+const { Parking, User, Route } = require('../models');
 const L = require('../config/limits');
 const { canModify } = require('../utils/permissions');
 const { serializeParking, serializeParkings } = require('../utils/serializeParking');
@@ -193,6 +193,10 @@ async function deleteParking(req, res, next) {
     // Сериализуем до удаления: удалённая запись возвращается в ответе
     const body = serializeParking(parking);
     await parking.destroy();
+    // Внешнего ключа между PostgreSQL и MongoDB нет: убираем id удалённой стоянки
+    // из маршрутов в коде. Операция идемпотентна, а serializeRoute и так пропускает
+    // несуществующие стоянки, поэтому сбой здесь не ломает чтение маршрутов.
+    await Route.updateMany({ parkingIds: parking.id }, { $pull: { parkingIds: parking.id } });
     res.status(200).json({ message: 'Стоянка удалена', parking: body });
   } catch (err) {
     next(err);

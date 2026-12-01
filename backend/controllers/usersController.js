@@ -1,4 +1,4 @@
-const { User, Post, ChatMessage, sequelize } = require('../models');
+const { User, Post, Route, Parking, ChatMessage, sequelize } = require('../models');
 const publisher = require('../realtime/publisher');
 
 // DELETE /api/users/:id (только admin) — каскадное удаление между двумя базами.
@@ -7,7 +7,10 @@ const publisher = require('../realtime/publisher');
 //   1) его посты (вместе с вложенными комментариями);
 //   2) его комментарии в чужих постах;
 //   3) его лайки под чужими комментариями (с коррекцией счётчика likes);
-//   4) его сообщения в чате и личные сообщения, адресованные ему.
+//   4) его сообщения в чате и личные сообщения, адресованные ему;
+//   5) его маршруты;
+//   6) ссылки на его стоянки в чужих маршрутах. Сами стоянки удаляет внешний ключ
+//      PostgreSQL (ON DELETE CASCADE), поэтому их id собираются ДО удаления пользователя.
 // После этого закрываются его соединения WebSocket, а остальным клиентам уходит
 // сигнал перечитать ленту.
 // Если любой из шагов упадёт, транзакция PostgreSQL откатится и пользователь останется
@@ -26,7 +29,13 @@ async function deleteUser(req, res, next) {
     let postsWithCommentsRemoved = 0;
     let postsWithLikesRemoved = 0;
     let deletedChatMessages = 0;
+    let deletedRoutes = 0;
+    let routesWithParkingsRemoved = 0;
     await sequelize.transaction(async (transaction) => {
+      // id стоянок пользователя — до destroy: после него строки в Parkings уже удалены каскадом
+      const parkings = await Parking.findAll({ where: { userId: id }, attributes: ['id'], raw: true, transaction });
+      const parkingIds = parkings.map((p) => p.id);
+
       await user.destroy({ transaction });
 
       const posts = await Post.deleteMany({ userId: id });
@@ -48,6 +57,18 @@ async function deleteUser(req, res, next) {
 
       const chat = await ChatMessage.deleteMany({ $or: [{ userId: id }, { recipientId: id }] });
       deletedChatMessages = chat.deletedCount;
+
+      const routes = await Route.deleteMany({ userId: id });
+      deletedRoutes = routes.deletedCount;
+
+      // Убираем ссылки на удалённые стоянки из оставшихся маршрутов
+      if (parkingIds.length) {
+        const refs = await Route.updateMany(
+          { parkingIds: { $in: parkingIds } },
+          { $pull: { parkingIds: { $in: parkingIds } } }
+        );
+        routesWithParkingsRemoved = refs.modifiedCount;
+      }
     });
 
     // Транзакция успешна: пользователя больше нет, закрываем его вкладки
@@ -56,12 +77,14 @@ async function deleteUser(req, res, next) {
     publisher.contentRefresh();
 
     res.status(200).json({
-      message: 'Пользователь, его посты, комментарии, лайки и сообщения чата удалены',
+      message: 'Пользователь, его посты, комментарии, лайки, сообщения чата, маршруты и стоянки удалены',
       user,
       deletedPosts,
       postsWithCommentsRemoved,
       postsWithLikesRemoved,
       deletedChatMessages,
+      deletedRoutes,
+      routesWithParkingsRemoved,
     });
   } catch (err) {
     next(err);

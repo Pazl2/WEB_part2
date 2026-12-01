@@ -15,6 +15,7 @@ const postsRouter = require('./routes/posts');
 const authRouter = require('./routes/auth');
 const usersRouter = require('./routes/users');
 const parkingsRouter = require('./routes/parkings');
+const routesRouter = require('./routes/routes');
 const { initRealtime } = require('./realtime');
 
 const app = express();
@@ -60,6 +61,7 @@ app.use('/api/posts', postsRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/parkings', parkingsRouter);
+app.use('/api/routes', routesRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Маршрут ${req.method} ${req.originalUrl} не найден` });

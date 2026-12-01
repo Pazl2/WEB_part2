@@ -9,6 +9,7 @@
     "dev": "nodemon server.js",
     "seed": "node scripts/seed.js",
     "seed:parkings": "node scripts/seed-parkings.js",
+    "seed:routes": "node scripts/seed-routes.js",
     "migrate:authors": "node scripts/migrate-authors.js"
   },
   "repository": {

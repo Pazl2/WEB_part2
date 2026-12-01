@@ -53,4 +53,19 @@ module.exports = {
   PARKING_CAPACITY_MIN: 1,
   PARKING_CAPACITY_MAX: 1000,
   PARKING_SORTS: ['new', 'old', 'price_asc', 'price_desc'],
+
+  // --- Маршруты (Route) ---
+  ROUTE_DIFFICULTIES: ['Лёгкий', 'Средний', 'Сложный'],
+  ROUTE_DEFAULT_DIFFICULTY: 'Средний',
+  ROUTE_TITLE_MAX: 150,
+  ROUTE_DESCRIPTION_MAX: 5000,
+  ROUTE_CITY_MAX: 80,
+  // Страны маршрута: от 1 до 10, каждая не длиннее 60 символов
+  ROUTE_COUNTRIES_MAX_COUNT: 10,
+  ROUTE_COUNTRY_MAX: 60,
+  ROUTE_DISTANCE_MIN: 1,
+  ROUTE_DISTANCE_MAX: 20000,
+  // Не более 10 стоянок на один маршрут
+  ROUTE_PARKINGS_MAX_COUNT: 10,
+  ROUTE_SORTS: ['new', 'old', 'short', 'long'],
 };

@@ -60,6 +60,13 @@ const createParkingLimiter = perUser({
   message: 'Слишком много стоянок за короткое время. Попробуйте через несколько минут',
 });
 
+// Маршруты создаются редко: 10 штук за 10 минут на пользователя, как и посты
+const createRouteLimiter = perUser({
+  windowMs: 10 * MINUTE,
+  limit: 10,
+  message: 'Слишком много маршрутов за короткое время. Попробуйте через несколько минут',
+});
+
 const createCommentLimiter = perUser({
   windowMs: 10 * MINUTE,
   limit: 30,
@@ -72,5 +79,6 @@ module.exports = {
   verifyLimiter,
   createPostLimiter,
   createParkingLimiter,
+  createRouteLimiter,
   createCommentLimiter,
 };
