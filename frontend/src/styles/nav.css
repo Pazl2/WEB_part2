@@ -1,0 +1,45 @@
+/* Навигация в шапке. Цвета и скругления — из переменных :root в App.css */
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-link {
+  padding: 7px 12px;
+  border-radius: calc(var(--radius) - 2px);
+  color: #d5d9e2;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+
+.nav-link:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+/* Активный пункт подсвечен фирменным цветом */
+.nav-link-active,
+.nav-link-active:hover {
+  background: var(--amber);
+  color: var(--asphalt);
+}
+
+/* На узких экранах навигация уходит второй строкой под логотип */
+@media (max-width: 640px) {
+  .header-inner {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .nav {
+    order: 3;
+    flex: 1 0 100%;
+    overflow-x: auto;
+  }
+}

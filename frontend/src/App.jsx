@@ -1,79 +1,64 @@
-import { useState, useEffect, useCallback } from 'react';
-import Header from './components/Header';
-import AuthModal from './components/AuthModal';
-import PostList from './components/PostList';
-import Chat from './components/Chat';
-import useSocket from './hooks/useSocket';
-import { getMe } from './api';
 import './App.css';
+import { Routes, Route } from 'react-router-dom';
+import Layout from './components/Layout';
+import ProtectedRoute from './components/ProtectedRoute';
+import ForumPage from './pages/ForumPage';
+import ParkingsPage from './pages/ParkingsPage';
+import ParkingDetailPage from './pages/ParkingDetailPage';
+import ParkingFormPage from './pages/ParkingFormPage';
+import RoutesPage from './pages/RoutesPage';
+import RouteDetailPage from './pages/RouteDetailPage';
+import RouteFormPage from './pages/RouteFormPage';
+import NotFoundPage from './pages/NotFoundPage';
 
-function readStoredUser() {
-  try {
-    return JSON.parse(localStorage.getItem('user')) || null;
-  } catch {
-    return null;
-  }
-}
-
+// Только таблица маршрутов. Страницы создания и редактирования доступны лишь
+// после входа (ProtectedRoute); «new» объявлен до «:id», чтобы не считаться идентификатором.
 export default function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('token'));
-  // user = { id, email, username, role }. Роль нужна только для отображения кнопок:
-  // реальные права проверяет сервер.
-  const [user, setUser] = useState(() => (localStorage.getItem('token') ? readStoredUser() : null));
-  const [authOpen, setAuthOpen] = useState(false);
-
-  const handleLogin = (newToken, newUser) => {
-    setToken(newToken);
-    setUser(newUser);
-    setAuthOpen(false);
-  };
-
-  const handleLogout = useCallback(() => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    setToken(null);
-    setUser(null);
-  }, []);
-
-  // При загрузке сверяем сохранённую сессию с сервером: подтягиваем актуальную роль
-  // и выходим, если токен просрочен или пользователя удалили.
-  useEffect(() => {
-    if (!localStorage.getItem('token')) return;
-    getMe()
-      .then((res) => {
-        const fresh = {
-          id: res.data.id,
-          email: res.data.email,
-          username: res.data.username,
-          role: res.data.role,
-        };
-        localStorage.setItem('user', JSON.stringify(fresh));
-        setUser(fresh);
-      })
-      .catch((err) => {
-        if (err.response && err.response.status === 401) handleLogout();
-      });
-  }, [handleLogout]);
-
-  const closeAuth = useCallback(() => setAuthOpen(false), []);
-
-  // WebSocket-соединение живёт, пока пользователь вошёл. Если сервер отказал из-за
-  // токена (просрочен, пользователь удалён), выходим из аккаунта, как и при 401 в REST.
-  const { socket, status } = useSocket(token, handleLogout);
-
   return (
-    <>
-      <Header
-        token={token}
-        user={user}
-        onLoginClick={() => setAuthOpen(true)}
-        onLogout={handleLogout}
-      />
-      <main className="container">
-        <PostList token={token} user={user} socket={socket} onAuthLost={handleLogout} />
-      </main>
-      {authOpen && <AuthModal onClose={closeAuth} onLogin={handleLogin} />}
-      {token && user && <Chat socket={socket} status={status} user={user} />}
-    </>
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<ForumPage />} />
+
+        <Route path="parkings" element={<ParkingsPage />} />
+        <Route
+          path="parkings/new"
+          element={
+            <ProtectedRoute>
+              <ParkingFormPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="parkings/:id" element={<ParkingDetailPage />} />
+        <Route
+          path="parkings/:id/edit"
+          element={
+            <ProtectedRoute>
+              <ParkingFormPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route path="routes" element={<RoutesPage />} />
+        <Route
+          path="routes/new"
+          element={
+            <ProtectedRoute>
+              <RouteFormPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="routes/:id" element={<RouteDetailPage />} />
+        <Route
+          path="routes/:id/edit"
+          element={
+            <ProtectedRoute>
+              <RouteFormPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   );
 }
