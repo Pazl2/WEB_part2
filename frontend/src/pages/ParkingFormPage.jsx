@@ -1,21 +1,337 @@
-import { Link, useParams } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { fetchParking, createParking, updateParking, getErrorMessage } from '../api';
+import { useAuth } from '../context/useAuth';
+import Spinner from '../components/Spinner';
+import { AMENITIES, PARKING_LIMITS as L, canModifyParking, isCanceled } from '../utils/parkings';
+import '../styles/parkings.css';
 
-// Заглушка формы стоянки: один компонент и для создания (/parkings/new),
-// и для редактирования (/parkings/:id/edit)
-export default function ParkingFormPage() {
-  const { id } = useParams();
+const EMPTY_FORM = {
+  name: '',
+  country: '',
+  city: '',
+  address: '',
+  description: '',
+  pricePerNight: '0',
+  capacity: '',
+  hasShower: false,
+  hasSecurity: false,
+  hasCafe: false,
+};
+
+// Длина строки в символах (как на сервере: считаем кодовые точки, а не UTF-16)
+const len = (s) => [...s.trim()].length;
+
+// Клиентская валидация: те же правила и числа, что в backend/utils/parkingInput.js.
+// Возвращает объект { поле: текст ошибки }; пустой объект — форма корректна.
+function validate(form) {
+  const errors = {};
+
+  const required = (key, label, max) => {
+    if (!form[key].trim()) errors[key] = `Поле «${label}» обязательно`;
+    else if (len(form[key]) > max) errors[key] = `Максимум ${max} символов`;
+  };
+  const optional = (key, max) => {
+    if (len(form[key]) > max) errors[key] = `Максимум ${max} символов`;
+  };
+
+  required('name', 'Название', L.NAME_MAX);
+  required('country', 'Страна', L.COUNTRY_MAX);
+  required('city', 'Город', L.CITY_MAX);
+  optional('address', L.ADDRESS_MAX);
+  optional('description', L.DESCRIPTION_MAX);
+
+  const price = form.pricePerNight.trim().replace(',', '.');
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(price)) {
+    errors.pricePerNight = 'Введите число (0 — бесплатно), не больше двух знаков после запятой';
+  } else if (Number(price) > L.PRICE_MAX) {
+    errors.pricePerNight = `Цена за ночь: от 0 до ${L.PRICE_MAX} €`;
+  }
+
+  const capacity = form.capacity.trim();
+  if (capacity !== '') {
+    if (!/^\d{1,5}$/.test(capacity)) {
+      errors.capacity = 'Число мест должно быть целым числом';
+    } else if (Number(capacity) < L.CAPACITY_MIN || Number(capacity) > L.CAPACITY_MAX) {
+      errors.capacity = `Число мест: от ${L.CAPACITY_MIN} до ${L.CAPACITY_MAX}`;
+    }
+  }
+
+  return errors;
+}
+
+// Поля формы -> тело запроса к API
+function toPayload(form) {
+  return {
+    name: form.name.trim(),
+    country: form.country.trim(),
+    city: form.city.trim(),
+    address: form.address.trim(),
+    description: form.description.trim(),
+    pricePerNight: Number(form.pricePerNight.trim().replace(',', '.')),
+    capacity: form.capacity.trim() === '' ? null : Number(form.capacity.trim()),
+    hasShower: form.hasShower,
+    hasSecurity: form.hasSecurity,
+    hasCafe: form.hasCafe,
+  };
+}
+
+// Ответ API -> значения полей формы (для редактирования)
+function toForm(parking) {
+  return {
+    name: parking.name,
+    country: parking.country,
+    city: parking.city,
+    address: parking.address || '',
+    description: parking.description || '',
+    pricePerNight: String(parking.pricePerNight),
+    capacity: parking.capacity != null ? String(parking.capacity) : '',
+    hasShower: Boolean(parking.hasShower),
+    hasSecurity: Boolean(parking.hasSecurity),
+    hasCafe: Boolean(parking.hasCafe),
+  };
+}
+
+// Сама форма. Родитель задаёт key, поэтому при смене режима состояние создаётся заново
+function ParkingForm({ id, initial }) {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const isEdit = Boolean(id);
+
+  const [form, setForm] = useState(initial);
+  const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
+    // Ошибка поля исчезает, как только пользователь начал его исправлять
+    setErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
+  };
+
+  const handleFlag = (e) => {
+    const { name, checked } = e.target;
+    setForm((prev) => ({ ...prev, [name]: checked }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    const found = validate(form);
+    setErrors(found);
+    setSubmitError(null);
+    if (Object.keys(found).length > 0) return;
+
+    setSubmitting(true);
+    try {
+      const payload = toPayload(form);
+      const res = isEdit ? await updateParking(id, payload) : await createParking(payload);
+      navigate(`/parkings/${res.data.id}`);
+    } catch (err) {
+      // 401 — токен недействителен, выходим; остальные ошибки показываем под формой
+      if (err.response && err.response.status === 401) logout();
+      setSubmitError(getErrorMessage(err));
+      setSubmitting(false);
+    }
+  };
+
+  // Текстовое поле с подписью <label> и сообщением об ошибке
+  const textField = (name, label, extra = {}) => (
+    <label className="field">
+      <span>{label}</span>
+      <input name={name} value={form[name]} onChange={handleChange} aria-invalid={Boolean(errors[name])} {...extra} />
+      {errors[name] && <small className="form-error">{errors[name]}</small>}
+    </label>
+  );
 
   return (
     <section className="page">
       <div className="intro">
-        <h1>{id ? `Редактирование стоянки №${id}` : 'Новая стоянка'}</h1>
+        <h1>{isEdit ? `Редактирование стоянки №${id}` : 'Новая стоянка'}</h1>
       </div>
-      <div className="card empty">Раздел в разработке</div>
-      <div>
-        <Link to={id ? `/parkings/${id}` : '/parkings'} className="btn btn-secondary btn-sm">
-          ← Назад
-        </Link>
-      </div>
+
+      <form className="card form" onSubmit={handleSubmit} noValidate>
+        {textField('name', 'Название', { placeholder: 'Например: Парковая зона у трассы E75' })}
+
+        <div className="parking-form-row">
+          {textField('country', 'Страна')}
+          {textField('city', 'Город')}
+        </div>
+
+        {textField('address', 'Адрес (необязательно)')}
+
+        <label className="field">
+          <span>Описание (необязательно)</span>
+          <textarea
+            name="description"
+            value={form.description}
+            onChange={handleChange}
+            rows={4}
+            aria-invalid={Boolean(errors.description)}
+          />
+          <small className="field-hint">
+            {len(form.description)} / {L.DESCRIPTION_MAX}
+          </small>
+          {errors.description && <small className="form-error">{errors.description}</small>}
+        </label>
+
+        <div className="parking-form-row">
+          {textField('pricePerNight', 'Цена за ночь, € (0 — бесплатно)', { inputMode: 'decimal' })}
+          {textField('capacity', `Мест для фур (${L.CAPACITY_MIN}–${L.CAPACITY_MAX}, необязательно)`, {
+            inputMode: 'numeric',
+          })}
+        </div>
+
+        <div className="parkings-checks">
+          {AMENITIES.map((a) => (
+            <label key={a.key} className="check">
+              <input type="checkbox" name={a.key} checked={form[a.key]} onChange={handleFlag} />
+              <span>{a.label}</span>
+            </label>
+          ))}
+        </div>
+
+        {submitError && <p className="form-error">{submitError}</p>}
+
+        <div className="form-actions">
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? 'Сохранение...' : isEdit ? 'Сохранить' : 'Добавить'}
+          </button>
+          <Link to={isEdit ? `/parkings/${id}` : '/parkings'} className="btn btn-secondary">
+            Отмена
+          </Link>
+        </div>
+      </form>
     </section>
+  );
+}
+
+// Один компонент для создания (/parkings/new) и редактирования (/parkings/:id/edit)
+export default function ParkingFormPage() {
+  const { id } = useParams();
+  const { token, user, logout, openAuth } = useAuth();
+  const isEdit = Boolean(id);
+
+  const [parking, setParking] = useState(null);
+  const [loading, setLoading] = useState(isEdit);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState(null);
+  const [retry, setRetry] = useState(0);
+
+  // Загрузка стоянки для предзаполнения формы (только при редактировании)
+  const load = useCallback(
+    async (signal, isActual) => {
+      setLoading(true);
+      setError(null);
+      setNotFound(false);
+      try {
+        const res = await fetchParking(id, { signal });
+        if (!isActual()) return;
+        setParking(res.data);
+      } catch (err) {
+        if (isCanceled(err) || !isActual()) return;
+        setParking(null);
+        if (err.response && err.response.status === 401) logout();
+        if (err.response && err.response.status === 404) setNotFound(true);
+        else setError(getErrorMessage(err));
+      } finally {
+        if (isActual()) setLoading(false);
+      }
+    },
+    [id, logout]
+  );
+
+  useEffect(() => {
+    if (!isEdit) return undefined;
+    const controller = new AbortController();
+    let cancelled = false;
+    load(controller.signal, () => !cancelled);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isEdit, load, retry]);
+
+  useEffect(() => {
+    document.title = isEdit ? 'Редактирование стоянки' : 'Новая стоянка';
+  }, [isEdit]);
+
+  const backTo = isEdit ? `/parkings/${id}` : '/parkings';
+  const backLink = (
+    <div>
+      <Link to={backTo} className="btn btn-secondary btn-sm">
+        ← Назад
+      </Link>
+    </div>
+  );
+
+  // Гость не может ни создавать, ни редактировать
+  if (!token) {
+    return (
+      <section className="page">
+        <div className="card empty">
+          <p>Чтобы {isEdit ? 'редактировать' : 'добавить'} стоянку, нужно войти в аккаунт</p>
+          <button type="button" className="btn btn-primary" onClick={openAuth}>
+            Войти
+          </button>
+        </div>
+        {backLink}
+      </section>
+    );
+  }
+
+  // Пока стоянка не загружена (или осталась от другого id) — показываем спиннер
+  const stale = !parking || String(parking.id) !== String(id);
+  if (isEdit && (loading || (stale && !error && !notFound))) {
+    return (
+      <section className="page">
+        <Spinner />
+      </section>
+    );
+  }
+
+  if (isEdit && notFound) {
+    return (
+      <section className="page">
+        <div className="card empty">Стоянка не найдена</div>
+        {backLink}
+      </section>
+    );
+  }
+
+  if (isEdit && (error || !parking)) {
+    return (
+      <section className="page">
+        <div className="error-box">
+          <p>{error || 'Не удалось загрузить стоянку'}</p>
+          <button type="button" className="btn btn-danger" onClick={() => setRetry((n) => n + 1)}>
+            Повторить
+          </button>
+        </div>
+        {backLink}
+      </section>
+    );
+  }
+
+  // Не владелец и не admin: форму не показываем (сервер проверяет то же самое)
+  if (isEdit && !canModifyParking(user, parking)) {
+    return (
+      <section className="page">
+        <div className="error-box">
+          <p>Нет прав: редактировать стоянку может только её владелец или админ</p>
+        </div>
+        {backLink}
+      </section>
+    );
+  }
+
+  return (
+    <ParkingForm
+      key={isEdit ? `edit-${id}` : 'new'}
+      id={id}
+      initial={isEdit ? toForm(parking) : EMPTY_FORM}
+    />
   );
 }

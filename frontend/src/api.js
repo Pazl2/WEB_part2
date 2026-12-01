@@ -27,6 +27,31 @@ export const addPost = (post) => api.post('/posts', post);
 export const updatePost = (id, updated) => api.put(`/posts/${id}`, updated);
 export const deletePost = (id) => api.delete(`/posts/${id}`);
 
+// Стоянки. Ответ списка: { items, total, page, limit, totalPages, countries }.
+// config — необязательные настройки axios (например, signal для отмены запроса).
+export const fetchParkings = (
+  { search = '', country = '', hasShower = false, hasSecurity = false, hasCafe = false, maxPrice = '', sort = 'new', page = 1, limit } = {},
+  config = {}
+) =>
+  api.get('/parkings', {
+    ...config,
+    params: {
+      ...(search ? { search } : {}),
+      ...(country ? { country } : {}),
+      ...(hasShower ? { hasShower: 'true' } : {}),
+      ...(hasSecurity ? { hasSecurity: 'true' } : {}),
+      ...(hasCafe ? { hasCafe: 'true' } : {}),
+      ...(maxPrice !== '' ? { maxPrice } : {}),
+      sort,
+      page,
+      ...(limit ? { limit } : {}),
+    },
+  });
+export const fetchParking = (id, config = {}) => api.get(`/parkings/${id}`, config);
+export const createParking = (data) => api.post('/parkings', data);
+export const updateParking = (id, data) => api.put(`/parkings/${id}`, data);
+export const deleteParking = (id) => api.delete(`/parkings/${id}`);
+
 export const addComment = (postId, text) =>
   api.post(`/posts/${postId}/comments`, { text });
 export const likeComment = (postId, commentId) =>
