@@ -40,4 +40,17 @@ module.exports = {
   SOCKET_MAX_PAYLOAD_BYTES: 8 * 1024,
   // Не более стольких одновременных соединений (вкладок) от одного пользователя
   SOCKET_MAX_PER_USER: 5,
+
+  // --- Стоянки (Parking) ---
+  PARKING_NAME_MAX: 100,
+  PARKING_COUNTRY_MAX: 60,
+  PARKING_CITY_MAX: 80,
+  PARKING_ADDRESS_MAX: 200,
+  PARKING_DESCRIPTION_MAX: 2000,
+  // Цена за ночь в евро (0 — бесплатно)
+  PARKING_PRICE_MAX: 1000,
+  // Число мест для фур
+  PARKING_CAPACITY_MIN: 1,
+  PARKING_CAPACITY_MAX: 1000,
+  PARKING_SORTS: ['new', 'old', 'price_asc', 'price_desc'],
 };

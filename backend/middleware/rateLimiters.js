@@ -53,6 +53,13 @@ const createPostLimiter = perUser({
   message: 'Слишком много постов за короткое время. Попробуйте через несколько минут',
 });
 
+// Стоянки создаются редко: 10 штук за 10 минут на пользователя, как и посты
+const createParkingLimiter = perUser({
+  windowMs: 10 * MINUTE,
+  limit: 10,
+  message: 'Слишком много стоянок за короткое время. Попробуйте через несколько минут',
+});
+
 const createCommentLimiter = perUser({
   windowMs: 10 * MINUTE,
   limit: 30,
@@ -64,5 +71,6 @@ module.exports = {
   loginLimiter,
   verifyLimiter,
   createPostLimiter,
+  createParkingLimiter,
   createCommentLimiter,
 };
