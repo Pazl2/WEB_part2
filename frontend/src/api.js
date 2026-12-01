@@ -52,6 +52,28 @@ export const createParking = (data) => api.post('/parkings', data);
 export const updateParking = (id, data) => api.put(`/parkings/${id}`, data);
 export const deleteParking = (id) => api.delete(`/parkings/${id}`);
 
+// Маршруты. Ответ списка: { items, total, page, limit, totalPages, countries }.
+// В каждом маршруте: user { id, username } и parkings [{ id, name, city, country }].
+export const fetchRoutes = (
+  { search = '', country = '', difficulty = '', sort = 'new', page = 1, limit } = {},
+  config = {}
+) =>
+  api.get('/routes', {
+    ...config,
+    params: {
+      ...(search ? { search } : {}),
+      ...(country ? { country } : {}),
+      ...(difficulty ? { difficulty } : {}),
+      sort,
+      page,
+      ...(limit ? { limit } : {}),
+    },
+  });
+export const fetchRoute = (id, config = {}) => api.get(`/routes/${id}`, config);
+export const createRoute = (data) => api.post('/routes', data);
+export const updateRoute = (id, data) => api.put(`/routes/${id}`, data);
+export const deleteRoute = (id) => api.delete(`/routes/${id}`);
+
 export const addComment = (postId, text) =>
   api.post(`/posts/${postId}/comments`, { text });
 export const likeComment = (postId, commentId) =>
