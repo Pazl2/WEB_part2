@@ -4,10 +4,13 @@ import { fetchRoutes, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
 import useDebounce from '../hooks/useDebounce';
 import Spinner from '../components/Spinner';
+import ErrorBox from '../components/ErrorBox';
+import EmptyState from '../components/EmptyState';
 import { isCanceled } from '../utils/parkings';
 import DifficultyBadge from '../components/DifficultyBadge';
 import { DIFFICULTIES, formatDistance, getRouteId } from '../utils/routes';
 import '../styles/routes.css';
+import '../styles/responsive.css';
 
 const SORT_OPTIONS = [
   { value: 'new', label: 'Сначала новые' },
@@ -82,8 +85,8 @@ export default function RoutesPage() {
   }, [query, load, retry]);
 
   useEffect(() => {
-    document.title = `Маршруты: ${meta.total}`;
-  }, [meta.total]);
+    document.title = 'Маршруты — EuroTruck';
+  }, []);
 
   // Гость вместо перехода получает окно входа
   const handleAdd = () => {
@@ -99,7 +102,7 @@ export default function RoutesPage() {
     country && !meta.countries.includes(country) ? [country, ...meta.countries] : meta.countries;
 
   return (
-    <section className="page">
+    <section className="page module-page">
       <div className="intro routes-intro">
         <div>
           <h1>Маршруты</h1>
@@ -160,20 +163,15 @@ export default function RoutesPage() {
       {loading ? (
         <Spinner />
       ) : error ? (
-        <div className="error-box">
-          <p>{error}</p>
-          <button type="button" className="btn btn-danger" onClick={() => setRetry((n) => n + 1)}>
-            Повторить
-          </button>
-        </div>
+        <ErrorBox message={error} onRetry={() => setRetry((n) => n + 1)} />
       ) : (
         <>
-          <div className="stats">
+          <div className="stats" aria-live="polite">
             <span className="chip chip-strong">Найдено: {meta.total}</span>
           </div>
 
           {routes.length === 0 ? (
-            <p className="empty">Маршрутов не найдено</p>
+            <EmptyState>Маршрутов не найдено</EmptyState>
           ) : (
             <ul className="route-grid">
               {routes.map((r) => (
@@ -203,7 +201,7 @@ export default function RoutesPage() {
           )}
 
           {meta.totalPages > 1 && (
-            <div className="pager">
+            <div className="pager" role="navigation" aria-label="Страницы списка">
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"

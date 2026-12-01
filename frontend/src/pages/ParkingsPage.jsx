@@ -4,8 +4,11 @@ import { fetchParkings, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
 import useDebounce from '../hooks/useDebounce';
 import Spinner from '../components/Spinner';
+import ErrorBox from '../components/ErrorBox';
+import EmptyState from '../components/EmptyState';
 import { AMENITIES, PARKING_LIMITS, formatPrice, isCanceled } from '../utils/parkings';
 import '../styles/parkings.css';
+import '../styles/responsive.css';
 
 const SORT_OPTIONS = [
   { value: 'new', label: 'Сначала новые' },
@@ -98,8 +101,8 @@ export default function ParkingsPage() {
   }, [query, load, retry]);
 
   useEffect(() => {
-    document.title = `Стоянки: ${meta.total}`;
-  }, [meta.total]);
+    document.title = 'Стоянки — EuroTruck';
+  }, []);
 
   const toggleFlag = (key) => setFlags((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -117,7 +120,7 @@ export default function ParkingsPage() {
     country && !meta.countries.includes(country) ? [country, ...meta.countries] : meta.countries;
 
   return (
-    <section className="page">
+    <section className="page module-page">
       <div className="intro parkings-intro">
         <div>
           <h1>Стоянки</h1>
@@ -191,20 +194,15 @@ export default function ParkingsPage() {
       {loading ? (
         <Spinner />
       ) : error ? (
-        <div className="error-box">
-          <p>{error}</p>
-          <button type="button" className="btn btn-danger" onClick={() => setRetry((n) => n + 1)}>
-            Повторить
-          </button>
-        </div>
+        <ErrorBox message={error} onRetry={() => setRetry((n) => n + 1)} />
       ) : (
         <>
-          <div className="stats">
+          <div className="stats" aria-live="polite">
             <span className="chip chip-strong">Найдено: {meta.total}</span>
           </div>
 
           {parkings.length === 0 ? (
-            <p className="empty">Стоянок не найдено</p>
+            <EmptyState>Стоянок не найдено</EmptyState>
           ) : (
             <ul className="parking-grid">
               {parkings.map((p) => (
@@ -233,7 +231,7 @@ export default function ParkingsPage() {
           )}
 
           {meta.totalPages > 1 && (
-            <div className="pager">
+            <div className="pager" role="navigation" aria-label="Страницы списка">
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"

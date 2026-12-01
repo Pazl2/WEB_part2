@@ -1,6 +1,12 @@
 /* Стили модуля «Маршруты». Переменные (--line, --muted и др.) и базовые классы
-   (.card, .btn, .field, .chip, .chip-tag, .chip-close, .pager) берутся из App.css. */
+   (.card, .btn, .field, .chip, .chip-tag, .chip-close, .pager) берутся из App.css,
+   общие правила адаптивности — из responsive.css.
+   Структура файла: базовые стили (Flexbox и Grid), затем два блока media queries:
+   до 640px (телефоны) и от 900px (широкие экраны). */
 
+/* ---------- Базовые стили ---------- */
+
+/* Заголовок страницы и кнопка «Добавить» — Flexbox с переносом на узких экранах */
 .routes-intro {
   display: flex;
   align-items: flex-start;
@@ -9,7 +15,7 @@
   gap: 12px;
 }
 
-/* Фильтры */
+/* Фильтры — Grid: три колонки, поиск занимает всю строку */
 .routes-filters {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -28,16 +34,21 @@
   border-radius: 8px;
 }
 
-/* Сетка карточек: CSS Grid, на узких экранах — одна колонка */
+/* Сетка карточек: auto-fill + minmax — число колонок подстраивается под ширину */
 .route-grid {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 16px;
 }
 
+.route-grid > li {
+  min-width: 0;
+}
+
+/* Карточка — Flexbox-колонка, одинаковая высота в строке сетки */
 .route-card {
   display: flex;
   flex-direction: column;
@@ -52,17 +63,19 @@
 .route-card:focus-visible {
   border-color: var(--amber-dark);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
-  outline: none;
 }
 
+/* Название и бейдж сложности в одну строку, при нехватке места бейдж переносится */
 .route-card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .route-card h3 {
+  min-width: 0;
   font-size: 17px;
   overflow-wrap: anywhere;
 }
@@ -70,6 +83,7 @@
 .route-cities {
   font-weight: 600;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .route-distance {
@@ -81,6 +95,7 @@
   color: var(--muted);
   font-size: 14px;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .route-tags {
@@ -116,7 +131,7 @@
   color: #7a1f16;
 }
 
-/* Страница одного маршрута */
+/* Страница одного маршрута: «название — значение» в две колонки Grid */
 .route-detail {
   display: flex;
   flex-direction: column;
@@ -157,20 +172,16 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  overflow-wrap: anywhere;
 }
 
-/* Форма */
-.route-form-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
+/* Форма: страны тегами и выбор стоянок (Flexbox-колонки) */
 .route-countries,
 .route-picker {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
 .route-label {
@@ -212,17 +223,29 @@
   border-bottom: 1px solid var(--line);
 }
 
+.route-picker-list li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .route-picker-list li:last-child {
   border-bottom: none;
 }
 
+/* ---------- Телефоны: ширина экрана до 640px ---------- */
 @media (max-width: 640px) {
+  /* Фильтры и карточки — в одну колонку */
   .routes-filters,
-  .route-grid,
-  .route-form-row {
+  .route-grid {
     grid-template-columns: 1fr;
   }
 
+  /* Кнопка «Добавить маршрут» на всю ширину */
+  .routes-intro .btn {
+    width: 100%;
+  }
+
+  /* Поля маршрута: подпись над значением */
   .route-fields {
     grid-template-columns: 1fr;
     gap: 2px;
@@ -230,5 +253,31 @@
 
   .route-fields dd {
     margin-bottom: 10px;
+  }
+
+  /* В списке выбора стоянок кнопка уходит под название */
+  .route-picker-list li {
+    flex-wrap: wrap;
+  }
+}
+
+/* ---------- Широкие экраны: от 900px ---------- */
+@media (min-width: 900px) {
+  /* Фильтры в одну строку: поиск шире остальных полей */
+  .routes-filters {
+    grid-template-columns: 2fr 1fr 1fr 1fr;
+  }
+
+  .routes-filter-wide {
+    grid-column: auto;
+  }
+
+  /* Две колонки карточек (в них больше места для «А → Б» и бейджа) */
+  .route-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .route-fields {
+    grid-template-columns: 200px 1fr;
   }
 }

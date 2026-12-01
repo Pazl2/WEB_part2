@@ -4,6 +4,8 @@ import { fetchRoute, fetchParkings, createRoute, updateRoute, getErrorMessage } 
 import { useAuth } from '../context/useAuth';
 import useDebounce from '../hooks/useDebounce';
 import Spinner from '../components/Spinner';
+import ErrorBox from '../components/ErrorBox';
+import EmptyState from '../components/EmptyState';
 import { isCanceled } from '../utils/parkings';
 import {
   ROUTE_LIMITS as L,
@@ -13,6 +15,7 @@ import {
   getRouteId,
 } from '../utils/routes';
 import '../styles/routes.css';
+import '../styles/responsive.css';
 
 const EMPTY_FORM = {
   title: '',
@@ -151,7 +154,7 @@ function ParkingPicker({ selected, onAdd, onRemove, error }) {
   }, [debouncedSearch, load, retry]);
 
   return (
-    <div className="route-picker">
+    <div className="route-picker form-wide">
       <span className="route-label">
         Стоянки на маршруте ({selected.length} из {L.PARKINGS_MAX_COUNT})
       </span>
@@ -192,12 +195,7 @@ function ParkingPicker({ selected, onAdd, onRemove, error }) {
       {loading ? (
         <Spinner label="Загрузка стоянок..." />
       ) : loadError ? (
-        <div className="error-box">
-          <p>{loadError}</p>
-          <button type="button" className="btn btn-danger btn-sm" onClick={() => setRetry((n) => n + 1)}>
-            Повторить
-          </button>
-        </div>
+        <ErrorBox message={loadError} onRetry={() => setRetry((n) => n + 1)} />
       ) : items.length === 0 ? (
         <p className="field-hint">Стоянок не найдено</p>
       ) : (
@@ -336,8 +334,9 @@ function RouteForm({ id, initial }) {
   };
 
   // Текстовое поле с подписью <label> и сообщением об ошибке
-  const textField = (name, label, extra = {}) => (
-    <label className="field">
+  // wide — поле на всю ширину сетки формы
+  const textField = (name, label, extra = {}, wide = false) => (
+    <label className={wide ? 'field form-wide' : 'field'}>
       <span>{label}</span>
       <input name={name} value={form[name]} onChange={handleChange} aria-invalid={Boolean(errors[name])} {...extra} />
       {errors[name] && <small className="form-error">{errors[name]}</small>}
@@ -345,15 +344,15 @@ function RouteForm({ id, initial }) {
   );
 
   return (
-    <section className="page">
+    <section className="page module-page">
       <div className="intro">
         <h1>{isEdit ? `Редактирование маршрута №${id}` : 'Новый маршрут'}</h1>
       </div>
 
-      <form className="card form" onSubmit={handleSubmit} noValidate>
-        {textField('title', 'Название', { placeholder: 'Например: Минск — Берлин через Варшаву' })}
+      <form className="card form form-grid" onSubmit={handleSubmit} noValidate>
+        {textField('title', 'Название', { placeholder: 'Например: Минск — Берлин через Варшаву' }, true)}
 
-        <label className="field">
+        <label className="field form-wide">
           <span>Описание</span>
           <textarea
             name="description"
@@ -368,33 +367,29 @@ function RouteForm({ id, initial }) {
           {errors.description && <small className="form-error">{errors.description}</small>}
         </label>
 
-        <div className="route-form-row">
-          {textField('fromCity', 'Город отправления')}
-          {textField('toCity', 'Город назначения')}
-        </div>
+        {textField('fromCity', 'Город отправления')}
+        {textField('toCity', 'Город назначения')}
 
-        <div className="route-form-row">
-          {textField('distanceKm', `Расстояние, км (${L.DISTANCE_MIN}–${L.DISTANCE_MAX})`, { inputMode: 'decimal' })}
-          <label className="field">
-            <span>Сложность</span>
-            <select
-              className="routes-select"
-              name="difficulty"
-              value={form.difficulty}
-              onChange={handleChange}
-              aria-invalid={Boolean(errors.difficulty)}
-            >
-              {DIFFICULTIES.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-            {errors.difficulty && <small className="form-error">{errors.difficulty}</small>}
-          </label>
-        </div>
+        {textField('distanceKm', `Расстояние, км (${L.DISTANCE_MIN}–${L.DISTANCE_MAX})`, { inputMode: 'decimal' })}
+        <label className="field">
+          <span>Сложность</span>
+          <select
+            className="routes-select"
+            name="difficulty"
+            value={form.difficulty}
+            onChange={handleChange}
+            aria-invalid={Boolean(errors.difficulty)}
+          >
+            {DIFFICULTIES.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+          {errors.difficulty && <small className="form-error">{errors.difficulty}</small>}
+        </label>
 
-        <div className="route-countries">
+        <div className="route-countries form-wide">
           <label className="field">
             <span>
               Страны маршрута ({form.countries.length} из {L.COUNTRIES_MAX_COUNT}) — Enter или запятая добавляет
@@ -491,7 +486,7 @@ export default function RouteFormPage() {
   }, [isEdit, load, retry]);
 
   useEffect(() => {
-    document.title = isEdit ? 'Редактирование маршрута' : 'Новый маршрут';
+    document.title = isEdit ? 'Редактирование маршрута — EuroTruck' : 'Новый маршрут — EuroTruck';
   }, [isEdit]);
 
   const backLink = (
@@ -505,13 +500,13 @@ export default function RouteFormPage() {
   // Гость не может ни создавать, ни редактировать
   if (!token) {
     return (
-      <section className="page">
-        <div className="card empty">
+      <section className="page module-page">
+        <EmptyState>
           <p>Чтобы {isEdit ? 'редактировать' : 'добавить'} маршрут, нужно войти в аккаунт</p>
           <button type="button" className="btn btn-primary" onClick={openAuth}>
             Войти
           </button>
-        </div>
+        </EmptyState>
         {backLink}
       </section>
     );
@@ -521,7 +516,7 @@ export default function RouteFormPage() {
   const stale = !route || String(getRouteId(route)) !== String(id);
   if (isEdit && (loading || (stale && !error && !notFound))) {
     return (
-      <section className="page">
+      <section className="page module-page">
         <Spinner />
       </section>
     );
@@ -529,8 +524,8 @@ export default function RouteFormPage() {
 
   if (isEdit && notFound) {
     return (
-      <section className="page">
-        <div className="card empty">Маршрут не найден</div>
+      <section className="page module-page">
+        <EmptyState>Маршрут не найден</EmptyState>
         {backLink}
       </section>
     );
@@ -538,13 +533,8 @@ export default function RouteFormPage() {
 
   if (isEdit && (error || !route)) {
     return (
-      <section className="page">
-        <div className="error-box">
-          <p>{error || 'Не удалось загрузить маршрут'}</p>
-          <button type="button" className="btn btn-danger" onClick={() => setRetry((n) => n + 1)}>
-            Повторить
-          </button>
-        </div>
+      <section className="page module-page">
+        <ErrorBox message={error || 'Не удалось загрузить маршрут'} onRetry={() => setRetry((n) => n + 1)} />
         {backLink}
       </section>
     );
@@ -553,10 +543,8 @@ export default function RouteFormPage() {
   // Не автор и не admin: форму не показываем (сервер проверяет то же самое)
   if (isEdit && !canModifyRoute(user, route)) {
     return (
-      <section className="page">
-        <div className="error-box">
-          <p>Нет прав: редактировать маршрут может только его автор или админ</p>
-        </div>
+      <section className="page module-page">
+        <ErrorBox message="Нет прав: редактировать маршрут может только его автор или админ" />
         {backLink}
       </section>
     );

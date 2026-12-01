@@ -30,8 +30,14 @@
   color: var(--asphalt);
 }
 
-/* На узких экранах навигация уходит второй строкой под логотип */
+/* Если пункты не помещаются, навигация прокручивается по горизонтали (тонкая полоса) */
+.nav {
+  scrollbar-width: thin;
+}
+
+/* ---------- Телефоны: ширина экрана до 640px ---------- */
 @media (max-width: 640px) {
+  /* Навигация уходит второй строкой под логотип (Flexbox: перенос строк) */
   .header-inner {
     flex-wrap: wrap;
     row-gap: 8px;
@@ -41,5 +47,29 @@
     order: 3;
     flex: 1 0 100%;
     overflow-x: auto;
+  }
+
+  /* Пункты меню и кнопки шапки — область нажатия не ниже 44px */
+  .nav-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 16px;
+  }
+
+  .header .btn {
+    min-height: 44px;
+  }
+}
+
+/* ---------- Широкие экраны: от 900px ---------- */
+@media (min-width: 900px) {
+  .nav {
+    gap: 8px;
+  }
+
+  .nav-link {
+    padding: 8px 16px;
+    font-size: 15px;
   }
 }

@@ -3,8 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchParking, deleteParking, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
 import Spinner from '../components/Spinner';
+import ErrorBox from '../components/ErrorBox';
+import EmptyState from '../components/EmptyState';
 import { AMENITIES, canModifyParking, formatPrice, isCanceled } from '../utils/parkings';
 import '../styles/parkings.css';
+import '../styles/responsive.css';
 
 const formatDate = (value) => new Date(value).toLocaleString('ru-RU');
 
@@ -58,7 +61,7 @@ export default function ParkingDetailPage() {
   }, [load, retry]);
 
   useEffect(() => {
-    if (parking) document.title = `Стоянка: ${parking.name}`;
+    document.title = parking ? `${parking.name} — Стоянки — EuroTruck` : 'Стоянка — EuroTruck';
   }, [parking]);
 
   const handleDelete = async () => {
@@ -86,7 +89,7 @@ export default function ParkingDetailPage() {
 
   if (loading) {
     return (
-      <section className="page">
+      <section className="page module-page">
         <Spinner />
       </section>
     );
@@ -94,8 +97,8 @@ export default function ParkingDetailPage() {
 
   if (notFound) {
     return (
-      <section className="page">
-        <div className="card empty">Стоянка не найдена</div>
+      <section className="page module-page">
+        <EmptyState>Стоянка не найдена</EmptyState>
         {backLink}
       </section>
     );
@@ -103,13 +106,8 @@ export default function ParkingDetailPage() {
 
   if (error || !parking) {
     return (
-      <section className="page">
-        <div className="error-box">
-          <p>{error || 'Не удалось загрузить стоянку'}</p>
-          <button type="button" className="btn btn-danger" onClick={() => setRetry((n) => n + 1)}>
-            Повторить
-          </button>
-        </div>
+      <section className="page module-page">
+        <ErrorBox message={error || 'Не удалось загрузить стоянку'} onRetry={() => setRetry((n) => n + 1)} />
         {backLink}
       </section>
     );
@@ -118,7 +116,7 @@ export default function ParkingDetailPage() {
   const canEdit = canModifyParking(user, parking);
 
   return (
-    <section className="page">
+    <section className="page module-page">
       <div className="intro">
         <h1>{parking.name}</h1>
         <p>

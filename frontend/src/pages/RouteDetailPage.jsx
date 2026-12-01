@@ -3,10 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchRoute, deleteRoute, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
 import Spinner from '../components/Spinner';
+import ErrorBox from '../components/ErrorBox';
+import EmptyState from '../components/EmptyState';
 import DifficultyBadge from '../components/DifficultyBadge';
 import { isCanceled } from '../utils/parkings';
 import { canModifyRoute, formatDistance, getRouteId } from '../utils/routes';
 import '../styles/routes.css';
+import '../styles/responsive.css';
 
 const formatDate = (value) => new Date(value).toLocaleString('ru-RU');
 
@@ -61,7 +64,7 @@ export default function RouteDetailPage() {
   }, [load, retry]);
 
   useEffect(() => {
-    if (route) document.title = `Маршрут: ${route.title}`;
+    document.title = route ? `${route.title} — Маршруты — EuroTruck` : 'Маршрут — EuroTruck';
   }, [route]);
 
   const handleDelete = async () => {
@@ -89,7 +92,7 @@ export default function RouteDetailPage() {
 
   if (loading) {
     return (
-      <section className="page">
+      <section className="page module-page">
         <Spinner />
       </section>
     );
@@ -97,8 +100,8 @@ export default function RouteDetailPage() {
 
   if (notFound) {
     return (
-      <section className="page">
-        <div className="card empty">Маршрут не найден</div>
+      <section className="page module-page">
+        <EmptyState>Маршрут не найден</EmptyState>
         {backLink}
       </section>
     );
@@ -106,13 +109,8 @@ export default function RouteDetailPage() {
 
   if (error || !route) {
     return (
-      <section className="page">
-        <div className="error-box">
-          <p>{error || 'Не удалось загрузить маршрут'}</p>
-          <button type="button" className="btn btn-danger" onClick={() => setRetry((n) => n + 1)}>
-            Повторить
-          </button>
-        </div>
+      <section className="page module-page">
+        <ErrorBox message={error || 'Не удалось загрузить маршрут'} onRetry={() => setRetry((n) => n + 1)} />
         {backLink}
       </section>
     );
@@ -122,7 +120,7 @@ export default function RouteDetailPage() {
   const parkings = route.parkings || [];
 
   return (
-    <section className="page">
+    <section className="page module-page">
       <div className="intro">
         <h1>{route.title}</h1>
         <p>

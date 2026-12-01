@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { fetchPosts, addPost, updatePost, deletePost, getErrorMessage } from '../api';
 import useDebounce from '../hooks/useDebounce';
 import Spinner from './Spinner';
+import ErrorBox from './ErrorBox';
+import EmptyState from './EmptyState';
 import Notification from './Notification';
 import Select from './Select';
 import Comments from './Comments';
@@ -153,10 +155,6 @@ export default function PostList({ token, user, socket, onAuthLost }) {
       for (const [event, handler] of Object.entries(handlers)) socket.off(event, handler);
     };
   }, [socket, user, reload]);
-
-  useEffect(() => {
-    document.title = `Посты: ${meta.total}`;
-  }, [meta.total]);
 
   const closeNotice = useCallback(() => setNotice(null), []);
 
@@ -394,12 +392,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
       {loading ? (
         <Spinner />
       ) : error ? (
-        <div className="error-box">
-          <p>{error}</p>
-          <button type="button" className="btn btn-danger" onClick={() => reload(query)}>
-            Повторить
-          </button>
-        </div>
+        <ErrorBox message={error} onRetry={() => reload(query)} />
       ) : (
         <>
           <div className="stats">
@@ -413,7 +406,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
           </div>
 
           {posts.length === 0 ? (
-            <p className="empty">Постов нет</p>
+            <EmptyState>Постов нет</EmptyState>
           ) : (
             <ul className="list">
               {posts.map((p) => (

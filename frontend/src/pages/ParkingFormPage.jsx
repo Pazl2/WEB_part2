@@ -3,8 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchParking, createParking, updateParking, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
 import Spinner from '../components/Spinner';
+import ErrorBox from '../components/ErrorBox';
+import EmptyState from '../components/EmptyState';
 import { AMENITIES, PARKING_LIMITS as L, canModifyParking, isCanceled } from '../utils/parkings';
 import '../styles/parkings.css';
+import '../styles/responsive.css';
 
 const EMPTY_FORM = {
   name: '',
@@ -138,8 +141,9 @@ function ParkingForm({ id, initial }) {
   };
 
   // Текстовое поле с подписью <label> и сообщением об ошибке
-  const textField = (name, label, extra = {}) => (
-    <label className="field">
+  // wide — поле на всю ширину сетки формы
+  const textField = (name, label, extra = {}, wide = false) => (
+    <label className={wide ? 'field form-wide' : 'field'}>
       <span>{label}</span>
       <input name={name} value={form[name]} onChange={handleChange} aria-invalid={Boolean(errors[name])} {...extra} />
       {errors[name] && <small className="form-error">{errors[name]}</small>}
@@ -147,22 +151,20 @@ function ParkingForm({ id, initial }) {
   );
 
   return (
-    <section className="page">
+    <section className="page module-page">
       <div className="intro">
         <h1>{isEdit ? `Редактирование стоянки №${id}` : 'Новая стоянка'}</h1>
       </div>
 
-      <form className="card form" onSubmit={handleSubmit} noValidate>
-        {textField('name', 'Название', { placeholder: 'Например: Парковая зона у трассы E75' })}
+      <form className="card form form-grid" onSubmit={handleSubmit} noValidate>
+        {textField('name', 'Название', { placeholder: 'Например: Парковая зона у трассы E75' }, true)}
 
-        <div className="parking-form-row">
-          {textField('country', 'Страна')}
-          {textField('city', 'Город')}
-        </div>
+        {textField('country', 'Страна')}
+        {textField('city', 'Город')}
 
-        {textField('address', 'Адрес (необязательно)')}
+        {textField('address', 'Адрес (необязательно)', {}, true)}
 
-        <label className="field">
+        <label className="field form-wide">
           <span>Описание (необязательно)</span>
           <textarea
             name="description"
@@ -177,14 +179,12 @@ function ParkingForm({ id, initial }) {
           {errors.description && <small className="form-error">{errors.description}</small>}
         </label>
 
-        <div className="parking-form-row">
-          {textField('pricePerNight', 'Цена за ночь, € (0 — бесплатно)', { inputMode: 'decimal' })}
-          {textField('capacity', `Мест для фур (${L.CAPACITY_MIN}–${L.CAPACITY_MAX}, необязательно)`, {
-            inputMode: 'numeric',
-          })}
-        </div>
+        {textField('pricePerNight', 'Цена за ночь, € (0 — бесплатно)', { inputMode: 'decimal' })}
+        {textField('capacity', `Мест для фур (${L.CAPACITY_MIN}–${L.CAPACITY_MAX}, необязательно)`, {
+          inputMode: 'numeric',
+        })}
 
-        <div className="parkings-checks">
+        <div className="parkings-checks form-wide">
           {AMENITIES.map((a) => (
             <label key={a.key} className="check">
               <input type="checkbox" name={a.key} checked={form[a.key]} onChange={handleFlag} />
@@ -255,7 +255,7 @@ export default function ParkingFormPage() {
   }, [isEdit, load, retry]);
 
   useEffect(() => {
-    document.title = isEdit ? 'Редактирование стоянки' : 'Новая стоянка';
+    document.title = isEdit ? 'Редактирование стоянки — EuroTruck' : 'Новая стоянка — EuroTruck';
   }, [isEdit]);
 
   const backTo = isEdit ? `/parkings/${id}` : '/parkings';
@@ -270,13 +270,13 @@ export default function ParkingFormPage() {
   // Гость не может ни создавать, ни редактировать
   if (!token) {
     return (
-      <section className="page">
-        <div className="card empty">
+      <section className="page module-page">
+        <EmptyState>
           <p>Чтобы {isEdit ? 'редактировать' : 'добавить'} стоянку, нужно войти в аккаунт</p>
           <button type="button" className="btn btn-primary" onClick={openAuth}>
             Войти
           </button>
-        </div>
+        </EmptyState>
         {backLink}
       </section>
     );
@@ -286,7 +286,7 @@ export default function ParkingFormPage() {
   const stale = !parking || String(parking.id) !== String(id);
   if (isEdit && (loading || (stale && !error && !notFound))) {
     return (
-      <section className="page">
+      <section className="page module-page">
         <Spinner />
       </section>
     );
@@ -294,8 +294,8 @@ export default function ParkingFormPage() {
 
   if (isEdit && notFound) {
     return (
-      <section className="page">
-        <div className="card empty">Стоянка не найдена</div>
+      <section className="page module-page">
+        <EmptyState>Стоянка не найдена</EmptyState>
         {backLink}
       </section>
     );
@@ -303,13 +303,8 @@ export default function ParkingFormPage() {
 
   if (isEdit && (error || !parking)) {
     return (
-      <section className="page">
-        <div className="error-box">
-          <p>{error || 'Не удалось загрузить стоянку'}</p>
-          <button type="button" className="btn btn-danger" onClick={() => setRetry((n) => n + 1)}>
-            Повторить
-          </button>
-        </div>
+      <section className="page module-page">
+        <ErrorBox message={error || 'Не удалось загрузить стоянку'} onRetry={() => setRetry((n) => n + 1)} />
         {backLink}
       </section>
     );
@@ -318,10 +313,8 @@ export default function ParkingFormPage() {
   // Не владелец и не admin: форму не показываем (сервер проверяет то же самое)
   if (isEdit && !canModifyParking(user, parking)) {
     return (
-      <section className="page">
-        <div className="error-box">
-          <p>Нет прав: редактировать стоянку может только её владелец или админ</p>
-        </div>
+      <section className="page module-page">
+        <ErrorBox message="Нет прав: редактировать стоянку может только её владелец или админ" />
         {backLink}
       </section>
     );

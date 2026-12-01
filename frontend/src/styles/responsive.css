@@ -1,0 +1,122 @@
+/* Адаптивность страниц «Стоянки» и «Маршруты».
+   Общие правила для всех страниц модулей (корневой класс .module-page):
+   единые состояния, сетка формы, доступность и размеры элементов управления.
+   Переменные и базовые классы берутся из App.css.
+   Подход: сначала «базовые» стили (Flexbox и Grid), затем два явных блока media queries:
+     1) @media (max-width: 640px) — телефоны (360 px и уже до 640 px);
+     2) @media (min-width: 900px) — широкие экраны (1280 px).
+   Ширина 768 px (планшет) использует базовые стили без переопределений. */
+
+/* ---------- Базовые стили ---------- */
+
+/* Колонка страницы (Flexbox из App.css) не должна распирать контейнер длинными словами */
+.module-page {
+  min-width: 0;
+}
+
+/* Видимый фокус для клавиатуры у всех интерактивных элементов страницы */
+.module-page :focus-visible {
+  outline: 2px solid var(--amber-dark);
+  outline-offset: 2px;
+}
+
+/* Единые состояния «пусто» и «ошибка» (компоненты EmptyState и ErrorBox) */
+.module-page .empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px 16px;
+}
+
+.module-page .error-box p {
+  overflow-wrap: anywhere;
+}
+
+/* Форма — сетка CSS Grid: по умолчанию одна колонка */
+.module-page .form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px 16px;
+}
+
+/* Элементы, которые занимают всю ширину сетки формы */
+.module-page .form-grid > .form-wide,
+.module-page .form-grid > .form-actions,
+.module-page .form-grid > p {
+  grid-column: 1 / -1;
+}
+
+/* Поля и чипы не вылезают за границы карточки */
+.module-page .field {
+  min-width: 0;
+}
+
+.module-page input,
+.module-page select,
+.module-page textarea {
+  max-width: 100%;
+}
+
+.module-page .chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.module-page .pager {
+  flex-wrap: wrap;
+}
+
+/* ---------- Телефоны: ширина экрана до 640px ---------- */
+@media (max-width: 640px) {
+  /* Кнопки и поля не ниже 44px — удобно попадать пальцем */
+  .module-page .btn,
+  .module-page .btn-sm {
+    min-height: 44px;
+  }
+
+  .module-page input:not([type='checkbox']),
+  .module-page select {
+    min-height: 44px;
+  }
+
+  .module-page .check {
+    min-height: 44px;
+  }
+
+  .module-page .check input {
+    width: 22px;
+    height: 22px;
+  }
+
+  /* Кнопки-иконки «✕» в чипах: видимый размер не меняется, область нажатия ≥ 44px */
+  .module-page .chip-close {
+    position: relative;
+    min-width: 24px;
+    min-height: 24px;
+  }
+
+  .module-page .chip-close::after {
+    content: '';
+    position: absolute;
+    inset: -10px -8px;
+  }
+
+  /* Кнопки формы растягиваются на всю ширину строки */
+  .module-page .form-actions .btn {
+    flex: 1 1 140px;
+  }
+
+  .module-page .pager .btn {
+    flex: 1 1 120px;
+  }
+}
+
+/* ---------- Широкие экраны: от 900px ---------- */
+@media (min-width: 900px) {
+  /* Форма — две колонки; описание, адрес и кнопки остаются на всю ширину */
+  .module-page .form-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 24px;
+  }
+}

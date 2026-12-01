@@ -1,7 +1,13 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
 // Страница 404: любой адрес, которого нет в списке маршрутов
 export default function NotFoundPage() {
+  // Заголовок вкладки в едином формате «Раздел — EuroTruck»
+  useEffect(() => {
+    document.title = 'Страница не найдена — EuroTruck';
+  }, []);
+
   return (
     <section className="page">
       <div className="intro">
