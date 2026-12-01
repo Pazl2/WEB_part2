@@ -6,6 +6,7 @@ import Spinner from '../components/Spinner';
 import ErrorBox from '../components/ErrorBox';
 import EmptyState from '../components/EmptyState';
 import DifficultyBadge from '../components/DifficultyBadge';
+import YandexMap from '../components/YandexMap';
 import { isCanceled } from '../utils/parkings';
 import { canModifyRoute, formatDistance, getRouteId } from '../utils/routes';
 import '../styles/routes.css';
@@ -119,6 +120,14 @@ export default function RouteDetailPage() {
   const canEdit = canModifyRoute(user, route);
   const parkings = route.parkings || [];
 
+  // Точки для карты: номер маркера — позиция стоянки в списке маршрута (порядок parkingIds),
+  // стоянки без координат пропускаются, но своих номеров соседям не отдают
+  const mapMarkers = parkings
+    .map((p, i) => ({ p, number: i + 1 }))
+    .filter(({ p }) => p.latitude != null && p.longitude != null)
+    .map(({ p, number }) => ({ id: p.id, lat: p.latitude, lng: p.longitude, title: p.name, label: number }));
+  const mapLine = mapMarkers.length > 1 ? mapMarkers.map((m) => ({ lat: m.lat, lng: m.lng })) : undefined;
+
   return (
     <section className="page module-page">
       <div className="intro">
@@ -180,6 +189,20 @@ export default function RouteDetailPage() {
                 </li>
               ))}
             </ol>
+          )}
+
+          {mapMarkers.length > 0 && (
+            <div className="route-map">
+              <p className="route-meta">
+                На карте: {mapMarkers.length} из {parkings.length} стоянок
+                {mapMarkers.length < parkings.length && ' (у остальных нет координат)'}
+              </p>
+              <YandexMap
+                markers={mapMarkers}
+                line={mapLine}
+                onMarkerClick={(parkingId) => navigate(`/parkings/${parkingId}`)}
+              />
+            </div>
           )}
         </div>
 

@@ -1,0 +1,187 @@
+/* Стили карт (Яндекс Карты, компонент YandexMap) и переключателя «Список | Карта».
+   Переменные (--line, --muted, --amber и др.) берутся из App.css.
+   Структура файла: базовые стили, затем media query для телефонов (до 640px). */
+
+/* ---------- Базовые стили ---------- */
+
+.ymap-wrap {
+  position: relative;
+}
+
+/* Сама карта: 480px на широких экранах (на телефонах — 320px, см. ниже).
+   Если передан prop height, он перекрывает это значение через style */
+.ymap {
+  width: 100%;
+  height: 480px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #e9ecf2;
+}
+
+/* В режиме выбора точки курсор-прицел */
+.ymap-pickable {
+  cursor: crosshair;
+}
+
+/* Надпись поверх карты, пока скрипт Яндекса загружается */
+.ymap-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* Вместо карты, если она недоступна (нет ключа, нет сети, ошибка API) */
+.ymap-error {
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Маркер — кружок с номером или буквой P. Позиция задаётся самим ymaps3,
+   translate(-50%, -50%) совмещает центр кружка с координатой */
+.ymap-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 16px;
+  background: var(--amber);
+  color: var(--asphalt);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  user-select: none;
+}
+
+.ymap-pin-clickable {
+  cursor: pointer;
+}
+
+.ymap-pin-clickable:hover,
+.ymap-pin-clickable:focus-visible {
+  background: var(--amber-dark);
+  outline: 2px solid var(--asphalt);
+}
+
+.ymap-pin-picked {
+  background: var(--ok);
+  color: #fff;
+}
+
+/* Заголовок блока с картой на страницах стоянки и маршрута */
+.map-title {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+/* Блок карты на странице маршрута и подпись к ней */
+.route-map {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.route-map p {
+  margin: 0;
+}
+
+/* Карта выбора точки в форме стоянки */
+.parking-map-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.parking-map-picker .field-hint {
+  margin: 0;
+}
+
+.parking-map-picker .btn {
+  align-self: flex-start;
+}
+
+/* Переключатель «Список | Карта» (кнопки не ниже 44px — удобно нажимать пальцем) */
+.view-toggle {
+  display: inline-flex;
+  align-self: flex-start;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--card);
+}
+
+.view-toggle-btn {
+  min-height: 44px;
+  min-width: 110px;
+  padding: 0 20px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-toggle-btn + .view-toggle-btn {
+  border-left: 1px solid var(--line);
+}
+
+.view-toggle-btn.active {
+  background: var(--amber);
+  color: var(--asphalt);
+}
+
+.view-toggle-btn:focus-visible {
+  outline: 2px solid var(--amber-dark);
+  outline-offset: -2px;
+}
+
+/* Краткая карточка стоянки под картой */
+.map-parking-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.map-parking-card h3 {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.map-parking-card p {
+  margin: 0;
+}
+
+/* ---------- Телефоны: ширина экрана до 640px ---------- */
+@media (max-width: 640px) {
+  .ymap {
+    height: 320px;
+  }
+
+  /* Переключатель на всю ширину, кнопки делят её пополам */
+  .view-toggle {
+    display: flex;
+    width: 100%;
+  }
+
+  .view-toggle-btn {
+    flex: 1;
+    min-width: 0;
+  }
+}

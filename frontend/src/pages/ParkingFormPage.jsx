@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchParking, createParking, updateParking, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
 import Spinner from '../components/Spinner';
 import ErrorBox from '../components/ErrorBox';
 import EmptyState from '../components/EmptyState';
+import YandexMap from '../components/YandexMap';
 import { AMENITIES, PARKING_LIMITS as L, canModifyParking, isCanceled } from '../utils/parkings';
 import '../styles/parkings.css';
 import '../styles/responsive.css';
@@ -20,10 +21,29 @@ const EMPTY_FORM = {
   hasShower: false,
   hasSecurity: false,
   hasCafe: false,
+  latitude: '',
+  longitude: '',
 };
+
+// Границы координат (как в backend/config/limits.js: PARKING_LAT_MAX, PARKING_LNG_MAX)
+const LAT_MAX = 90;
+const LNG_MAX = 180;
+// Пустой список маркеров: в форме карта только выбирает точку
+const NO_MARKERS = [];
 
 // Длина строки в символах (как на сервере: считаем кодовые точки, а не UTF-16)
 const len = (s) => [...s.trim()].length;
+
+// Координата из поля формы: пустая строка — не задана (value: null), допускается запятая.
+// Возвращает { value } или { error }
+function parseCoord(raw, label, max) {
+  const text = raw.trim().replace(',', '.');
+  if (text === '') return { value: null };
+  if (!/^[+-]?\d{1,3}(\.\d{1,15})?$/.test(text)) return { error: `${label}: введите число` };
+  const n = Number(text);
+  if (n < -max || n > max) return { error: `${label}: от −${max} до ${max}` };
+  return { value: n };
+}
 
 // Клиентская валидация: те же правила и числа, что в backend/utils/parkingInput.js.
 // Возвращает объект { поле: текст ошибки }; пустой объект — форма корректна.
@@ -60,6 +80,16 @@ function validate(form) {
     }
   }
 
+  // Координаты необязательны, но задаются только парой
+  const lat = parseCoord(form.latitude, 'Широта', LAT_MAX);
+  const lng = parseCoord(form.longitude, 'Долгота', LNG_MAX);
+  if (lat.error) errors.latitude = lat.error;
+  if (lng.error) errors.longitude = lng.error;
+  if (!lat.error && !lng.error && (lat.value === null) !== (lng.value === null)) {
+    const missing = lat.value === null ? 'latitude' : 'longitude';
+    errors[missing] = 'Координаты задаются парой: заполните и широту, и долготу';
+  }
+
   return errors;
 }
 
@@ -76,6 +106,8 @@ function toPayload(form) {
     hasShower: form.hasShower,
     hasSecurity: form.hasSecurity,
     hasCafe: form.hasCafe,
+    latitude: parseCoord(form.latitude, 'Широта', LAT_MAX).value,
+    longitude: parseCoord(form.longitude, 'Долгота', LNG_MAX).value,
   };
 }
 
@@ -92,6 +124,8 @@ function toForm(parking) {
     hasShower: Boolean(parking.hasShower),
     hasSecurity: Boolean(parking.hasSecurity),
     hasCafe: Boolean(parking.hasCafe),
+    latitude: parking.latitude != null ? String(parking.latitude) : '',
+    longitude: parking.longitude != null ? String(parking.longitude) : '',
   };
 }
 
@@ -140,6 +174,25 @@ function ParkingForm({ id, initial }) {
     }
   };
 
+  // Точка на карте: только если обе координаты заполнены и корректны
+  const pickedPoint = useMemo(() => {
+    const lat = parseCoord(form.latitude, 'Широта', LAT_MAX);
+    const lng = parseCoord(form.longitude, 'Долгота', LNG_MAX);
+    if (lat.error || lng.error || lat.value === null || lng.value === null) return null;
+    return { lat: lat.value, lng: lng.value };
+  }, [form.latitude, form.longitude]);
+
+  // Клик по карте заполняет оба поля (карта уже округлила значения до 6 знаков)
+  const handlePick = (lat, lng) => {
+    setForm((prev) => ({ ...prev, latitude: String(lat), longitude: String(lng) }));
+    setErrors((prev) => ({ ...prev, latitude: undefined, longitude: undefined }));
+  };
+
+  const handleClearCoords = () => {
+    setForm((prev) => ({ ...prev, latitude: '', longitude: '' }));
+    setErrors((prev) => ({ ...prev, latitude: undefined, longitude: undefined }));
+  };
+
   // Текстовое поле с подписью <label> и сообщением об ошибке
   // wide — поле на всю ширину сетки формы
   const textField = (name, label, extra = {}, wide = false) => (
@@ -183,6 +236,25 @@ function ParkingForm({ id, initial }) {
         {textField('capacity', `Мест для фур (${L.CAPACITY_MIN}–${L.CAPACITY_MAX}, необязательно)`, {
           inputMode: 'numeric',
         })}
+
+        {textField('latitude', `Широта (от −${LAT_MAX} до ${LAT_MAX}, необязательно)`, {
+          inputMode: 'decimal',
+          placeholder: '53.9',
+        })}
+        {textField('longitude', `Долгота (от −${LNG_MAX} до ${LNG_MAX}, необязательно)`, {
+          inputMode: 'decimal',
+          placeholder: '27.5667',
+        })}
+
+        <div className="form-wide parking-map-picker">
+          <p className="field-hint">
+            Координаты задаются парой. Кликните по карте, чтобы поставить маркер, или введите значения вручную.
+          </p>
+          <YandexMap markers={NO_MARKERS} pickedPoint={pickedPoint} onPick={handlePick} />
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleClearCoords}>
+            Сбросить координаты
+          </button>
+        </div>
 
         <div className="parkings-checks form-wide">
           {AMENITIES.map((a) => (

@@ -1,14 +1,16 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { fetchParkings, getErrorMessage } from '../api';
+import { fetchParkings, fetchParkingsMap, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
 import useDebounce from '../hooks/useDebounce';
 import Spinner from '../components/Spinner';
 import ErrorBox from '../components/ErrorBox';
 import EmptyState from '../components/EmptyState';
+import YandexMap from '../components/YandexMap';
 import { AMENITIES, PARKING_LIMITS, formatPrice, isCanceled } from '../utils/parkings';
 import '../styles/parkings.css';
 import '../styles/responsive.css';
+import '../styles/map.css';
 
 const SORT_OPTIONS = [
   { value: 'new', label: 'Сначала новые' },
@@ -18,11 +20,90 @@ const SORT_OPTIONS = [
 ];
 const PAGE_SIZE = 9;
 const EMPTY_META = { total: 0, totalPages: 1, countries: [] };
+// Максимум маркеров, который отдаёт GET /api/parkings/map (backend/config/limits.js)
+const MAP_LIMIT = 500;
 
 // Макс. цена: пустая строка — фильтр выключен; допустимо число с точкой/запятой (до 2 знаков)
 const normalizePrice = (value) => value.trim().replace(',', '.');
 const isPriceValid = (value) =>
   value === '' || (/^\d{1,7}(\.\d{1,2})?$/.test(value) && Number(value) <= PARKING_LIMITS.PRICE_MAX);
+
+// Режим «Карта»: маркеры из GET /api/parkings/map с учётом страны и удобств;
+// по клику на маркер под картой появляется краткая карточка стоянки
+function ParkingsMapView({ country, flags }) {
+  // Результат последнего завершённого запроса; key — для какого набора фильтров он получен.
+  // Пока key не совпал с текущим requestKey, идёт загрузка, а прежние маркеры остаются на карте
+  const [result, setResult] = useState({ key: null, items: null, error: null });
+  const [retry, setRetry] = useState(0);
+  const [selectedId, setSelectedId] = useState(null);
+
+  const requestKey = JSON.stringify([country, flags, retry]);
+
+  // Защита от гонки: при новом запросе старый отменяется, устаревший ответ не применяется
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    fetchParkingsMap({ country, ...flags }, { signal: controller.signal })
+      .then((res) => {
+        if (!cancelled) setResult({ key: requestKey, items: res.data, error: null });
+      })
+      .catch((err) => {
+        if (isCanceled(err) || cancelled) return;
+        setResult((prev) => ({ key: requestKey, items: prev.items, error: getErrorMessage(err) }));
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [country, flags, requestKey]);
+
+  const { items, error } = result;
+  const loading = result.key !== requestKey;
+
+  const markers = useMemo(
+    () =>
+      (items || []).map((p) => ({ id: p.id, lat: p.latitude, lng: p.longitude, title: p.name })),
+    [items]
+  );
+
+  if (!loading && error) return <ErrorBox message={error} onRetry={() => setRetry((n) => n + 1)} />;
+  if (items === null) return <Spinner />;
+
+  // Если выбранная стоянка пропала после смены фильтров, карточка скрывается сама
+  const selected = items.find((p) => p.id === selectedId) || null;
+
+  return (
+    <>
+      <div className="stats" aria-live="polite">
+        <span className="chip chip-strong">На карте: {items.length}</span>
+        {items.length >= MAP_LIMIT && <span className="chip">показаны первые {MAP_LIMIT}</span>}
+        {loading && <span className="chip">Обновление…</span>}
+      </div>
+
+      {items.length === 0 ? (
+        <EmptyState>Стоянок с координатами не найдено</EmptyState>
+      ) : (
+        <>
+          <YandexMap markers={markers} onMarkerClick={setSelectedId} />
+          {selected && (
+            <div className="card map-parking-card">
+              <h3>{selected.name}</h3>
+              <p className="parking-place">
+                {selected.country}, {selected.city}
+              </p>
+              <p className="parking-price">{formatPrice(selected.pricePerNight)}</p>
+              <div>
+                <Link to={`/parkings/${selected.id}`} className="btn btn-primary btn-sm">
+                  Открыть стоянку
+                </Link>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
 
 export default function ParkingsPage() {
   const { token, logout, openAuth } = useAuth();
@@ -40,6 +121,7 @@ export default function ParkingsPage() {
   const [maxPriceInput, setMaxPriceInput] = useState('');
   const [sort, setSort] = useState('new');
   const [pageState, setPageState] = useState({ key: '', page: 1 });
+  const [view, setView] = useState('list'); // 'list' | 'map'
 
   const debouncedSearch = useDebounce(search, 500);
   const debouncedPrice = useDebounce(normalizePrice(maxPriceInput), 500);
@@ -131,11 +213,31 @@ export default function ParkingsPage() {
         </button>
       </div>
 
+      <div className="view-toggle" role="group" aria-label="Режим отображения">
+        <button
+          type="button"
+          className={view === 'list' ? 'view-toggle-btn active' : 'view-toggle-btn'}
+          aria-pressed={view === 'list'}
+          onClick={() => setView('list')}
+        >
+          Список
+        </button>
+        <button
+          type="button"
+          className={view === 'map' ? 'view-toggle-btn active' : 'view-toggle-btn'}
+          aria-pressed={view === 'map'}
+          onClick={() => setView('map')}
+        >
+          Карта
+        </button>
+      </div>
+
       <div className="card parkings-filters">
         <label className="field parkings-filter-wide">
           <span>Поиск</span>
           <input
             type="search"
+            disabled={view === 'map'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Название, город, адрес, описание"
@@ -159,6 +261,7 @@ export default function ParkingsPage() {
           <input
             type="text"
             inputMode="decimal"
+            disabled={view === 'map'}
             value={maxPriceInput}
             onChange={(e) => setMaxPriceInput(e.target.value)}
             placeholder="Без ограничения"
@@ -172,7 +275,12 @@ export default function ParkingsPage() {
 
         <label className="field">
           <span>Сортировка</span>
-          <select className="parkings-select" value={sort} onChange={(e) => setSort(e.target.value)}>
+          <select
+            className="parkings-select"
+            disabled={view === 'map'}
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+          >
             {SORT_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -189,9 +297,17 @@ export default function ParkingsPage() {
             </label>
           ))}
         </div>
+
+        {view === 'map' && (
+          <small className="field-hint parkings-filter-wide">
+            На карте работают фильтры страны и удобств; поиск, цена и сортировка действуют в режиме списка
+          </small>
+        )}
       </div>
 
-      {loading ? (
+      {view === 'map' ? (
+        <ParkingsMapView country={country} flags={flags} />
+      ) : loading ? (
         <Spinner />
       ) : error ? (
         <ErrorBox message={error} onRetry={() => setRetry((n) => n + 1)} />

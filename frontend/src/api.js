@@ -47,13 +47,29 @@ export const fetchParkings = (
       ...(limit ? { limit } : {}),
     },
   });
+// Маркеры для карты: массив { id, name, city, country, pricePerNight, latitude, longitude }
+// только по стоянкам с координатами (не больше 500). Работают фильтры страны и удобств.
+export const fetchParkingsMap = (
+  { country = '', hasShower = false, hasSecurity = false, hasCafe = false } = {},
+  config = {}
+) =>
+  api.get('/parkings/map', {
+    ...config,
+    params: {
+      ...(country ? { country } : {}),
+      ...(hasShower ? { hasShower: 'true' } : {}),
+      ...(hasSecurity ? { hasSecurity: 'true' } : {}),
+      ...(hasCafe ? { hasCafe: 'true' } : {}),
+    },
+  });
 export const fetchParking = (id, config = {}) => api.get(`/parkings/${id}`, config);
 export const createParking = (data) => api.post('/parkings', data);
 export const updateParking = (id, data) => api.put(`/parkings/${id}`, data);
 export const deleteParking = (id) => api.delete(`/parkings/${id}`);
 
 // Маршруты. Ответ списка: { items, total, page, limit, totalPages, countries }.
-// В каждом маршруте: user { id, username } и parkings [{ id, name, city, country }].
+// В каждом маршруте: user { id, username } и parkings [{ id, name, city, country, latitude, longitude }]
+// (координаты — числа или null).
 export const fetchRoutes = (
   { search = '', country = '', difficulty = '', sort = 'new', page = 1, limit } = {},
   config = {}

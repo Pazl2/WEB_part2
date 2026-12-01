@@ -5,6 +5,7 @@ import { useAuth } from '../context/useAuth';
 import Spinner from '../components/Spinner';
 import ErrorBox from '../components/ErrorBox';
 import EmptyState from '../components/EmptyState';
+import YandexMap from '../components/YandexMap';
 import { AMENITIES, canModifyParking, formatPrice, isCanceled } from '../utils/parkings';
 import '../styles/parkings.css';
 import '../styles/responsive.css';
@@ -114,6 +115,8 @@ export default function ParkingDetailPage() {
   }
 
   const canEdit = canModifyParking(user, parking);
+  // Мини-карта показывается только у стоянок с заданными координатами
+  const hasCoords = parking.latitude != null && parking.longitude != null;
 
   return (
     <section className="page module-page">
@@ -159,6 +162,16 @@ export default function ParkingDetailPage() {
             </>
           )}
         </dl>
+
+        {hasCoords && (
+          <div>
+            <h2 className="map-title">Расположение на карте</h2>
+            <YandexMap
+              markers={[{ id: parking.id, lat: parking.latitude, lng: parking.longitude, title: parking.name }]}
+              height={320}
+            />
+          </div>
+        )}
 
         {actionError && <p className="form-error">{actionError}</p>}
 
