@@ -55,6 +55,8 @@ const postSchema = new mongoose.Schema(
 postSchema.index({ createdAt: -1 });
 postSchema.index({ tags: 1 });
 postSchema.index({ userId: 1 });
+// Выборка комментариев пользователя: подсчёт кармы в профиле и каскадное удаление
+postSchema.index({ 'comments.userId': 1 });
 
 // Метод экземпляра: добавить комментарий в массив comments
 postSchema.methods.addComment = function (author, text, userId) {

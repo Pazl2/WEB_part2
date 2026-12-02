@@ -1,5 +1,8 @@
 const { User, Post, Route, Parking, ChatMessage, sequelize } = require('../models');
 const publisher = require('../realtime/publisher');
+const { parseProfileInput } = require('../utils/profileInput');
+const { serializeProfile } = require('../utils/serializeProfile');
+const { getKarma, getLastRoomMessage } = require('../utils/profileStats');
 
 // DELETE /api/users/:id (только admin) — каскадное удаление между двумя базами.
 // Внешнего ключа между PostgreSQL и MongoDB нет, поэтому каскад делаем в коде:
@@ -91,4 +94,73 @@ async function deleteUser(req, res, next) {
   }
 }
 
-module.exports = { deleteUser };
+// Поля, нужные для профиля (пароль и данные 2FA не читаются вообще)
+const PROFILE_ATTRIBUTES = [
+  'id', 'email', 'username', 'role', 'avatar', 'status', 'birthDate', 'drivingExperience', 'createdAt',
+];
+
+// Профиль с вычисляемыми полями: karma считается агрегацией в MongoDB, lastMessage — последнее
+// сообщение пользователя в общем чате. includePrivate добавляет email и birthDate.
+async function buildProfile(user, includePrivate) {
+  const [karma, lastMessage] = await Promise.all([getKarma(user.id), getLastRoomMessage(user.id)]);
+  return serializeProfile(user, { karma, lastMessage }, { includePrivate });
+}
+
+// GET /api/users/:id/profile — публичный профиль (без email и даты рождения)
+async function getPublicProfile(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    const user = await User.findByPk(id, { attributes: PROFILE_ATTRIBUTES });
+    if (!user) {
+      return res.status(404).json({ error: `Пользователь с id=${id} не найден` });
+    }
+    res.status(200).json(await buildProfile(user, false));
+  } catch (err) {
+    next(err);
+  }
+}
+
+// GET /api/users/me/profile — свой профиль: то же + email и birthDate
+async function getMyProfile(req, res, next) {
+  try {
+    const user = await User.findByPk(req.user.id, { attributes: PROFILE_ATTRIBUTES });
+    if (!user) {
+      return res.status(404).json({ error: 'Пользователь не найден' });
+    }
+    res.status(200).json(await buildProfile(user, true));
+  } catch (err) {
+    next(err);
+  }
+}
+
+// PUT /api/users/me/profile — меняет avatar, status, birthDate, drivingExperience.
+// Меняются только переданные поля; пустое значение (null или '') сбрасывает поле.
+// Ник (username) не меняется, из тела он не читается.
+async function updateMyProfile(req, res, next) {
+  try {
+    const input = parseProfileInput(req.body);
+    if (input.error) {
+      return res.status(400).json({ error: input.error });
+    }
+
+    const user = await User.findByPk(req.user.id, { attributes: PROFILE_ATTRIBUTES });
+    if (!user) {
+      return res.status(404).json({ error: 'Пользователь не найден' });
+    }
+    await user.update(input.value);
+
+    res.status(200).json(await buildProfile(user, true));
+  } catch (err) {
+    next(err);
+  }
+}
+
+// PUT /api/users/:id/profile — всегда 403: профиль меняется только через /me/profile,
+// чужой профиль не может изменить никто, в том числе администратор
+function rejectProfileUpdate(req, res) {
+  res.status(403).json({
+    error: 'Профиль изменяется только через PUT /api/users/me/profile, чужой профиль изменить нельзя',
+  });
+}
+
+module.exports = { deleteUser, getPublicProfile, getMyProfile, updateMyProfile, rejectProfileUpdate };

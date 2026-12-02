@@ -17,6 +17,7 @@ const usersRouter = require('./routes/users');
 const parkingsRouter = require('./routes/parkings');
 const routesRouter = require('./routes/routes');
 const { initRealtime } = require('./realtime');
+const { profileBodyParser } = require('./middleware/profileBody');
 
 const app = express();
 
@@ -37,6 +38,9 @@ app.use(
     maxAge: 600,
   })
 );
+// Для PUT профиля (аватар data URL-ом) лимит тела выше, но только для этого роута.
+// Подключается ДО общего парсера: он первым читает тело, общий затем его пропускает.
+app.put('/api/users/me/profile', profileBodyParser);
 app.use(express.json({ limit: '100kb' }));
 
 // Эндпоинт для healthcheck контейнера (docker-compose): 200, только если доступны обе базы

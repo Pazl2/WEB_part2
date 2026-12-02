@@ -4,6 +4,8 @@ const { User, sequelize } = require('../models');
 const { jwtSecret, jwtExpiresIn } = require('../config/env');
 const { generateCode, hashCode, codeMatches } = require('../utils/twoFactor');
 const { validateEmail, validateUsername, validatePassword } = require('../utils/validation');
+const { sendMail } = require('../utils/mailer');
+const { buildLoginCodeMail } = require('../utils/mailTemplates');
 
 const CODE_TTL_MS = 5 * 60 * 1000;
 const MAX_CODE_ATTEMPTS = 5; // неверных вводов подряд, после чего вход по коду блокируется
@@ -94,7 +96,23 @@ async function login(req, res, next) {
     user.twoFactorLockedUntil = null;
     await user.save();
 
-    console.log(`[2FA] Код подтверждения для ${user.email}: ${code}`);
+    // Код уходит письмом на email пользователя (в режиме console — в консоль сервера).
+    // Сам код и данные провайдера в логи не пишутся.
+    try {
+      const mail = buildLoginCodeMail({ code, ttlMinutes: CODE_TTL_MS / 60000 });
+      await sendMail({ to: user.email, ...mail });
+    } catch (err) {
+      if (!err.status) throw err; // не ошибка отправки — обычная обработка 500
+      // Письмо не ушло: код, который пользователь не получит, не оставляем действующим
+      user.twoFactorCode = null;
+      user.twoFactorExpires = null;
+      await user.save();
+      const error =
+        err.status === 503
+          ? 'Отправка писем временно недоступна. Попробуйте позже'
+          : 'Не удалось отправить письмо с кодом. Попробуйте позже';
+      return res.status(err.status).json({ error });
+    }
 
     res.status(200).json({
       message: 'Пароль верный. Код подтверждения отправлен на email',

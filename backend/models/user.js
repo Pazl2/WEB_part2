@@ -74,6 +74,31 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DATE,
         allowNull: true,
       },
+      // --- Профиль (см. utils/profileInput.js: там же основная проверка входных данных) ---
+      // data URL изображения (jpeg/png/webp, картинка до 150 КБ)
+      avatar: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      status: {
+        type: DataTypes.STRING(100),
+        allowNull: true,
+        validate: { len: { args: [0, 100], msg: 'Статус: не более 100 символов' } },
+      },
+      // Дата рождения хранится датой без времени; наружу публично отдаётся только возраст
+      birthDate: {
+        type: DataTypes.DATEONLY,
+        allowNull: true,
+      },
+      // Водительский стаж в годах
+      drivingExperience: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        validate: {
+          min: { args: [0], msg: 'Водительский стаж: от 0 до 60 лет' },
+          max: { args: [60], msg: 'Водительский стаж: от 0 до 60 лет' },
+        },
+      },
     },
     {
       sequelize,

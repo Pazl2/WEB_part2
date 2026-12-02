@@ -72,4 +72,19 @@ module.exports = {
   // Не более 10 стоянок на один маршрут
   ROUTE_PARKINGS_MAX_COUNT: 10,
   ROUTE_SORTS: ['new', 'old', 'short', 'long'],
+
+  // --- Профиль пользователя ---
+  // Аватар — data URL изображения; ограничение относится к самой картинке (после base64)
+  PROFILE_AVATAR_MAX_BYTES: 150 * 1024,
+  PROFILE_AVATAR_MIME: ['image/jpeg', 'image/png', 'image/webp'],
+  // Тело PUT /api/users/me/profile: 150 КБ картинки в base64 — около 200 КБ. Лимит
+  // поднимается только на этом роуте, глобальный (100 КБ) остаётся прежним
+  PROFILE_BODY_LIMIT: '300kb',
+  PROFILE_STATUS_MAX: 100,
+  // Допустимый возраст по дате рождения (полных лет)
+  PROFILE_AGE_MIN: 18,
+  PROFILE_AGE_MAX: 90,
+  // Водительский стаж, лет
+  PROFILE_EXPERIENCE_MIN: 0,
+  PROFILE_EXPERIENCE_MAX: 60,
 };
