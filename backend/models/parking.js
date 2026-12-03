@@ -46,9 +46,25 @@ module.exports = (sequelize, DataTypes) => {
       hasSecurity: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       hasCafe: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       // Координаты на карте (градусы). PostgreSQL отдаёт DECIMAL строкой, в число их переводит
-      // serializeParking; задаются только парой (проверяет parkingInput), null — не заданы
-      latitude: { type: DataTypes.DECIMAL(9, 6), allowNull: true },
-      longitude: { type: DataTypes.DECIMAL(9, 6), allowNull: true },
+      // serializeParking; задаются только парой (проверяет parkingInput), у новых стоянок обязательны
+      // (старые записи без координат допустимы, поэтому в БД колонки nullable)
+      // Диапазоны: широта −90..90, долгота −180..180 (основная проверка — в parkingInput)
+      latitude: {
+        type: DataTypes.DECIMAL(9, 6),
+        allowNull: true,
+        validate: {
+          min: { args: [-L.PARKING_LAT_MAX], msg: `Широта: от -${L.PARKING_LAT_MAX} до ${L.PARKING_LAT_MAX}` },
+          max: { args: [L.PARKING_LAT_MAX], msg: `Широта: от -${L.PARKING_LAT_MAX} до ${L.PARKING_LAT_MAX}` },
+        },
+      },
+      longitude: {
+        type: DataTypes.DECIMAL(9, 6),
+        allowNull: true,
+        validate: {
+          min: { args: [-L.PARKING_LNG_MAX], msg: `Долгота: от -${L.PARKING_LNG_MAX} до ${L.PARKING_LNG_MAX}` },
+          max: { args: [L.PARKING_LNG_MAX], msg: `Долгота: от -${L.PARKING_LNG_MAX} до ${L.PARKING_LNG_MAX}` },
+        },
+      },
       // Владелец берётся из токена, из тела запроса не принимается
       userId: {
         type: DataTypes.INTEGER,

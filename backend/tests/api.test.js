@@ -1,4 +1,4 @@
-// Интеграционные тесты REST API (стоянки, маршруты, авторизация, профиль). Создавать,
+// Интеграционные тесты REST API (стоянки, маршруты, карта, авторизация, профиль). Создавать,
 // менять и удалять стоянки и маршруты может только admin, поэтому CRUD-сценарии идут
 // под admin, а обычные пользователи проверяются на 403. Сервер запускается
 // отдельным процессом на порту 3198, временные пользователи создаются напрямую в БД,
@@ -58,6 +58,9 @@ const parkingBody = (overrides = {}) => ({
   hasShower: true,
   hasSecurity: false,
   hasCafe: true,
+  // Для новых стоянок координаты обязательны (400 без них), поэтому в теле запроса они есть
+  latitude: 53.9,
+  longitude: 27.5667,
   ...overrides,
 });
 
@@ -68,12 +71,16 @@ const routeBody = (overrides = {}) => ({
   toCity: 'Берлин',
   countries: ['Беларусь', 'Польша', 'Германия'],
   distanceKm: 1060,
+  // Начало и конец маршрута на карте обязательны для нового маршрута
+  fromPoint: { lat: 53.9006, lng: 27.559 },
+  toPoint: { lat: 52.52, lng: 13.405 },
   ...overrides,
 });
 
-// Заготовка стоянки напрямую в БД (в обход API и лимитов частоты)
+// Заготовка стоянки напрямую в БД (в обход API и лимитов частоты). По умолчанию без координат:
+// их задают только тесты, которым они нужны (карта, поиск рядом с маршрутом)
 const makeParking = (overrides = {}) =>
-  Parking.create({ ...parkingBody(), userId: users.user.id, ...overrides });
+  Parking.create({ ...parkingBody(), latitude: null, longitude: null, userId: users.user.id, ...overrides });
 
 const ADMIN_ONLY = 'Это действие доступно только администратору';
 
@@ -576,7 +583,7 @@ test('TC-30 Стоянки: только latitude без longitude → 400', asy
   const res = await api('/api/parkings', {
     method: 'POST',
     token: tokens.admin2,
-    body: parkingBody({ latitude: 53.9 }),
+    body: parkingBody({ latitude: 53.9, longitude: null }),
   });
   assertBadRequest(res, 'парой');
 });
@@ -927,4 +934,166 @@ test('TC-46 Профиль: чужой профиль изменить нель�
   const missing = await api(`/api/users/${NO_SUCH_ID}/profile`);
   assert.equal(missing.status, 404);
   assert.equal((await api('/api/users/abc/profile')).status, 400);
+});
+
+// ---------------------------------------------------------------- Карта: маршруты и стоянки рядом
+
+test('TC-47 Маршруты: POST /api/routes/nearby-parkings — радиус, порядок по positionKm, права и ошибки', async () => {
+  // Ломаная вдоль экватора в Атлантике (там нет других стоянок): 1° долготы ≈ 111,2 км, 0.045° широты ≈ 5 км
+  const path = [[0, -30], [0, -28]];
+  const near1 = await makeParking({ name: `Near A ${suffix}`, latitude: 0.045, longitude: -29.0 }); // 5 км, позиция ≈ 111 км
+  const near2 = await makeParking({ name: `Near B ${suffix}`, latitude: 0.045, longitude: -29.5 }); // 5 км, позиция ≈ 56 км
+  const far = await makeParking({ name: `Far ${suffix}`, latitude: 0.36, longitude: -29.2 }); // 40 км от пути
+  await makeParking({ name: `NoCoords ${suffix}` }); // без координат в выборку не попадает
+
+  // Радиус по умолчанию 15 км: стоянка в 5 км входит, в 40 км — нет; порядок по positionKm,
+  // а не по id (near1 создана раньше near2)
+  const res = await api('/api/routes/nearby-parkings', { method: 'POST', token: tokens.admin, body: { path } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.map((p) => p.id), [near2.id, near1.id]);
+  for (const p of res.body) {
+    assert.deepEqual(Object.keys(p).sort(), [
+      'city', 'country', 'distanceToRouteKm', 'id', 'latitude', 'longitude', 'name', 'positionKm', 'pricePerNight',
+    ]);
+    assert.equal(typeof p.latitude, 'number');
+    assert.equal(typeof p.pricePerNight, 'number');
+    assert.ok(Math.abs(p.distanceToRouteKm - 5) < 0.1, `distanceToRouteKm = ${p.distanceToRouteKm}`);
+  }
+  assert.ok(Math.abs(res.body[0].positionKm - 55.6) < 0.5);
+  assert.ok(Math.abs(res.body[1].positionKm - 111.2) < 0.5);
+  assert.ok(!JSON.stringify(res.body).includes(users.user.email));
+
+  // Радиус 50 км добавляет дальнюю стоянку; порядок по положению вдоль пути: B (56), далёкая (89), A (111)
+  const wide = await api('/api/routes/nearby-parkings', { method: 'POST', token: tokens.admin, body: { path, radiusKm: 50 } });
+  assert.deepEqual(wide.body.map((p) => p.id), [near2.id, far.id, near1.id]);
+  assert.ok(Math.abs(wide.body[1].distanceToRouteKm - 40) < 0.2);
+  // Радиус 3 км — никого
+  const tight = await api('/api/routes/nearby-parkings', { method: 'POST', token: tokens.admin, body: { path, radiusKm: 3 } });
+  assert.deepEqual(tight.body, []);
+
+  // Права: обычный пользователь — 403, без токена — 401
+  const denied = await api('/api/routes/nearby-parkings', { method: 'POST', token: tokens.user, body: { path } });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error, ADMIN_ONLY);
+  assert.equal((await api('/api/routes/nearby-parkings', { method: 'POST', body: { path } })).status, 401);
+
+  // Ошибки входных данных
+  const post = (body) => api('/api/routes/nearby-parkings', { method: 'POST', token: tokens.admin, body });
+  assertBadRequest(await post({ path: [] }), 'path');
+  assertBadRequest(await post({}), 'path');
+  assertBadRequest(await post({ path: [[91, 0]] }), 'path');
+  assertBadRequest(await post({ path: [[0, 'x']] }), 'path');
+  assertBadRequest(await post({ path, radiusKm: 51 }), 'radiusKm');
+  assertBadRequest(await post({ path, radiusKm: 0 }), 'radiusKm');
+  assertBadRequest(await post({ path, radiusKm: '10' }), 'radiusKm');
+  const tooLong = Array.from({ length: 2001 }, (_, i) => [0, -30 + i * 0.0005]);
+  assertBadRequest(await post({ path: tooLong }), 'слишком длинное');
+});
+
+test('TC-48 Стоянки: создание без координат → 400, с координатами → 201 и числа', async () => {
+  const { latitude, longitude, ...withoutCoords } = parkingBody({ name: `NoCoordsApi ${suffix}` });
+  const res = await api('/api/parkings', { method: 'POST', token: tokens.admin2, body: withoutCoords });
+  assertBadRequest(res, 'координаты обязательны');
+  // null и пустая строка — тоже «не заданы»
+  const nulls = await api('/api/parkings', {
+    method: 'POST',
+    token: tokens.admin2,
+    body: parkingBody({ name: `NoCoordsApi ${suffix}`, latitude: null, longitude: '' }),
+  });
+  assertBadRequest(nulls, 'координаты обязательны');
+  const found = await api(`/api/parkings?search=${encodeURIComponent(`NoCoordsApi ${suffix}`)}`);
+  assert.equal(found.body.total, 0);
+
+  const ok = await api('/api/parkings', {
+    method: 'POST',
+    token: tokens.admin2,
+    body: parkingBody({ name: `WithCoordsApi ${suffix}`, latitude: -33.5, longitude: 151.25, address: 'Сидней, Австралия' }),
+  });
+  assert.equal(ok.status, 201);
+  assert.strictEqual(ok.body.latitude, -33.5);
+  assert.strictEqual(ok.body.longitude, 151.25);
+  assert.equal(ok.body.address, 'Сидней, Австралия'); // address клиент заполняет сам, сервер только сохраняет
+});
+
+test('TC-49 Маршруты: fromPoint, toPoint, path и durationHours сохраняются и отдаются; старый маршрут — null', async () => {
+  const path = [[53.9006, 27.559], [52.0976, 23.7341], [52.2297, 21.0122], [52.52, 13.405]];
+  const created = await api('/api/routes', {
+    method: 'POST',
+    token: tokens.admin2,
+    body: routeBody({ title: `Path route ${suffix}`, path, durationHours: 18.5 }),
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.fromPoint, { lat: 53.9006, lng: 27.559 });
+  assert.deepEqual(created.body.toPoint, { lat: 52.52, lng: 13.405 });
+  assert.deepEqual(created.body.path, path);
+  assert.equal(created.body.durationHours, 18.5);
+
+  const read = await api(`/api/routes/${created.body.id}`);
+  assert.deepEqual(read.body.path, path);
+  assert.equal(read.body.durationHours, 18.5);
+  assert.deepEqual(read.body.fromPoint, { lat: 53.9006, lng: 27.559 });
+
+  // PUT без полей карты их не стирает; null в path и durationHours сбрасывает
+  const { fromPoint, toPoint, ...textOnly } = routeBody({ title: `Path route edited ${suffix}` });
+  const edited = await api(`/api/routes/${created.body.id}`, { method: 'PUT', token: tokens.admin2, body: textOnly });
+  assert.equal(edited.status, 200);
+  assert.deepEqual(edited.body.path, path);
+  assert.deepEqual(edited.body.toPoint, { lat: 52.52, lng: 13.405 });
+  const cleared = await api(`/api/routes/${created.body.id}`, {
+    method: 'PUT',
+    token: tokens.admin2,
+    body: { ...textOnly, path: null, durationHours: null },
+  });
+  assert.equal(cleared.body.path, null);
+  assert.equal(cleared.body.durationHours, null);
+
+  // Старый маршрут (создан до появления карты) продолжает работать: path = null
+  const old = await Route.create({
+    ...routeBody({ title: `Old route ${suffix}` }),
+    fromPoint: undefined,
+    toPoint: undefined,
+    author: users.user.username,
+    userId: users.user.id,
+  });
+  const oldRead = await api(`/api/routes/${String(old._id)}`);
+  assert.equal(oldRead.status, 200);
+  assert.equal(oldRead.body.path, null);
+  assert.equal(oldRead.body.fromPoint, null);
+  assert.equal(oldRead.body.toPoint, null);
+  assert.equal(oldRead.body.durationHours, null);
+});
+
+test('TC-50 Маршруты: путь из 600 точек прореживается до 500 с сохранением концов; ошибки полей карты → 400', async () => {
+  // Синусоида: точки не лежат на одной прямой, поэтому при малом допуске отбрасываются не все
+  const path = Array.from({ length: 600 }, (_, i) => [
+    Math.round((50 + 0.5 * Math.sin(i / 10)) * 1e6) / 1e6,
+    Math.round((10 + i * 0.01) * 1e6) / 1e6,
+  ]);
+  const created = await api('/api/routes', {
+    method: 'POST',
+    token: tokens.admin2,
+    body: routeBody({ title: `Long path ${suffix}`, path }),
+  });
+  assert.equal(created.status, 201);
+  assert.ok(created.body.path.length <= 500 && created.body.path.length >= 2, `точек: ${created.body.path.length}`);
+  assert.ok(created.body.path.length < 600);
+  assert.deepEqual(created.body.path[0], path[0]);
+  assert.deepEqual(created.body.path[created.body.path.length - 1], path[599]);
+
+  // Лимит создания маршрутов — 10 за 10 минут на пользователя (считаются и ответы 400), поэтому
+  // POST здесь один (нет fromPoint), а остальные ошибки полей карты проверяются через PUT:
+  // там действуют те же проверки без этого лимита
+  const { fromPoint, ...noFrom } = routeBody();
+  const missing = await api('/api/routes', { method: 'POST', token: tokens.admin2, body: noFrom });
+  assertBadRequest(missing, 'fromPoint');
+  const put = (overrides) =>
+    api(`/api/routes/${created.body.id}`, { method: 'PUT', token: tokens.admin2, body: routeBody({ ...overrides }) });
+  assertBadRequest(await put({ toPoint: { lat: 91, lng: 0 } }), 'toPoint');
+  assertBadRequest(await put({ fromPoint: { lat: 'abc', lng: 0 } }), 'fromPoint');
+  assertBadRequest(await put({ path: [[50, 10]] }), 'path');
+  assertBadRequest(await put({ path: [[50, 10], [50, 'x']] }), 'path');
+  assertBadRequest(await put({ path: [[50, 10], [50, 181]] }), 'path');
+  assertBadRequest(await put({ durationHours: -1 }), 'Время в пути');
+  assertBadRequest(await put({ distanceKm: 20001 }), 'Расстояние');
+  assertBadRequest(await put({ distanceKm: 0 }), 'Расстояние');
 });

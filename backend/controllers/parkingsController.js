@@ -185,7 +185,8 @@ async function getParkingById(req, res, next) {
 
 async function createParking(req, res, next) {
   try {
-    const input = parseParkingInput(req.body);
+    // У новой стоянки координаты обязательны (нужны для карты и поиска рядом с маршрутом)
+    const input = parseParkingInput(req.body, { requireCoordinates: true });
     if (input.error) {
       return res.status(400).json({ error: input.error });
     }

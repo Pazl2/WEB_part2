@@ -34,7 +34,7 @@ docker-compose up --build
 - `http://localhost` — frontend (Nginx);
 - `http://localhost:5000/health` — backend, ответ `{"status":"ok",...}`; API также доступно через Nginx по `http://localhost/api`;
 - `docker ps` — все контейнеры в состоянии `Up`, у backend и баз `healthy`;
-- (необязательно) демо-посты: `docker-compose exec backend npm run seed`.
+- (необязательно) большой набор демо-данных (основной способ): `docker-compose exec backend npm run seed:all` (пересоздать: `… npm run seed:all -- --reset`); все названия стоянок и тексты в нём демонстрационные. Старые демо-посты: `docker-compose exec backend npm run seed`.
 
 Остановка: `docker-compose down` (данные БД сохраняются в томах `pgdata` и `mongodata`); `docker-compose down -v` удалит и тома.
 

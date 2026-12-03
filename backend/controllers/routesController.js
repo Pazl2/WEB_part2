@@ -1,8 +1,11 @@
-const { Route } = require('../models');
+const { Op } = require('sequelize');
+const { Route, Parking } = require('../models');
 const L = require('../config/limits');
 const { canModify } = require('../utils/permissions');
 const { serializeRoute, serializeRoutes } = require('../utils/serializeRoute');
 const { parseRouteInput } = require('../utils/routeInput');
+const { toCoordinate } = require('../utils/serializeParking');
+const { boundingBox, nearestOnPath } = require('../utils/geo');
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -109,7 +112,8 @@ async function getRouteById(req, res, next) {
 
 async function createRoute(req, res, next) {
   try {
-    const input = await parseRouteInput(req.body);
+    // При создании начало и конец маршрута на карте (fromPoint, toPoint) обязательны
+    const input = await parseRouteInput(req.body, { isCreate: true });
     if (input.error) {
       return res.status(400).json({ error: input.error });
     }
@@ -152,6 +156,89 @@ async function updateRoute(req, res, next) {
   }
 }
 
+// Округление до сотых (для расстояний в километрах)
+const round2 = (n) => Math.round(n * 100) / 100;
+
+// POST /api/routes/nearby-parkings  { path: [[lat, lng], …], radiusKm }
+// Стоянки не дальше radiusKm от ломаной (по умолчанию 15, максимум 50; path — от 1 до 2000 точек).
+// Сначала из БД выбираются стоянки внутри прямоугольника вокруг ломаной с отступом radiusKm
+// (дешёвый фильтр по индексируемым числам), затем для них считается точное расстояние до
+// отрезков. Ответ — массив до 50 стоянок, отсортированных по positionKm (положению вдоль пути).
+// Если подходящих больше 50, остаются 50 ближайших к маршруту.
+async function findNearbyParkings(req, res, next) {
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ error: 'Тело запроса должно быть JSON-объектом' });
+    }
+    const { path, radiusKm = L.NEARBY_RADIUS_DEFAULT_KM } = body;
+
+    if (!Array.isArray(path) || path.length === 0) {
+      return res.status(400).json({ error: 'Поле path обязательно: массив точек [широта, долгота]' });
+    }
+    if (path.length > L.NEARBY_PATH_MAX_POINTS) {
+      return res.status(400).json({ error: `Поле path слишком длинное: максимум ${L.NEARBY_PATH_MAX_POINTS} точек` });
+    }
+    const validPoint = (pt) =>
+      Array.isArray(pt) &&
+      pt.length === 2 &&
+      pt.every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+      Math.abs(pt[0]) <= L.PARKING_LAT_MAX &&
+      Math.abs(pt[1]) <= L.PARKING_LNG_MAX;
+    if (!path.every(validPoint)) {
+      return res.status(400).json({
+        error: 'Поле path: каждая точка — массив [широта, долгота], широта от -90 до 90, долгота от -180 до 180',
+      });
+    }
+    if (
+      typeof radiusKm !== 'number' ||
+      !Number.isFinite(radiusKm) ||
+      radiusKm <= 0 ||
+      radiusKm > L.NEARBY_RADIUS_MAX_KM
+    ) {
+      return res.status(400).json({ error: `Поле radiusKm: число больше 0 и не более ${L.NEARBY_RADIUS_MAX_KM} (км)` });
+    }
+
+    const box = boundingBox(path, radiusKm);
+    const candidates = await Parking.findAll({
+      where: {
+        latitude: { [Op.between]: [box.minLat, box.maxLat] },
+        longitude: { [Op.between]: [box.minLng, box.maxLng] },
+      },
+      attributes: ['id', 'name', 'city', 'country', 'pricePerNight', 'latitude', 'longitude'],
+      order: [['id', 'ASC']],
+      limit: L.NEARBY_FETCH_LIMIT,
+    });
+
+    const found = [];
+    for (const parking of candidates) {
+      const latitude = toCoordinate(parking.latitude);
+      const longitude = toCoordinate(parking.longitude);
+      const { distanceKm, positionKm } = nearestOnPath(path, [latitude, longitude]);
+      if (distanceKm > radiusKm) continue;
+      found.push({
+        id: parking.id,
+        name: parking.name,
+        city: parking.city,
+        country: parking.country,
+        latitude,
+        longitude,
+        pricePerNight: Number(parking.pricePerNight),
+        distanceToRouteKm: round2(distanceKm),
+        positionKm: round2(positionKm),
+      });
+    }
+
+    const result = found
+      .sort((a, b) => a.distanceToRouteKm - b.distanceToRouteKm || a.id - b.id)
+      .slice(0, L.NEARBY_RESULT_LIMIT)
+      .sort((a, b) => a.positionKm - b.positionKm || a.id - b.id);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function deleteRoute(req, res, next) {
   try {
     const route = await Route.findById(req.params.id);
@@ -177,4 +264,5 @@ module.exports = {
   createRoute,
   updateRoute,
   deleteRoute,
+  findNearbyParkings,
 };

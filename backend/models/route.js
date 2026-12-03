@@ -65,6 +65,41 @@ const routeSchema = new mongoose.Schema(
         message: `Не более ${L.ROUTE_PARKINGS_MAX_COUNT} стоянок, без повторов`,
       },
     },
+    // Начало и конец маршрута на карте (градусы). Для новых маршрутов обязательны, это проверяет
+    // routeInput; в схеме поля не required, чтобы старые маршруты без координат оставались валидными.
+    fromPoint: {
+      lat: { type: Number, min: [-L.PARKING_LAT_MAX, 'Широта: от -90 до 90'], max: [L.PARKING_LAT_MAX, 'Широта: от -90 до 90'] },
+      lng: { type: Number, min: [-L.PARKING_LNG_MAX, 'Долгота: от -180 до 180'], max: [L.PARKING_LNG_MAX, 'Долгота: от -180 до 180'] },
+    },
+    toPoint: {
+      lat: { type: Number, min: [-L.PARKING_LAT_MAX, 'Широта: от -90 до 90'], max: [L.PARKING_LAT_MAX, 'Широта: от -90 до 90'] },
+      lng: { type: Number, min: [-L.PARKING_LNG_MAX, 'Долгота: от -180 до 180'], max: [L.PARKING_LNG_MAX, 'Долгота: от -180 до 180'] },
+    },
+    // Ломаная реального маршрута: массив точек [широта, долгота], не больше ROUTE_PATH_MAX_POINTS.
+    // У старых маршрутов поля нет (default: undefined — пустой массив не создаётся), наружу тогда path = null.
+    path: {
+      type: [[Number]],
+      default: undefined,
+      validate: {
+        // null допустим: так path сбрасывается (валидаторы Mongoose для null вызываются, в отличие от undefined)
+        validator: (list) =>
+          list == null ||
+          (list.length <= L.ROUTE_PATH_MAX_POINTS &&
+          list.every(
+            (pt) =>
+              pt.length === 2 &&
+              Math.abs(pt[0]) <= L.PARKING_LAT_MAX &&
+              Math.abs(pt[1]) <= L.PARKING_LNG_MAX
+          )),
+        message: `Путь маршрута: не более ${L.ROUTE_PATH_MAX_POINTS} точек [широта, долгота]`,
+      },
+    },
+    // Время в пути, часов (необязательно)
+    durationHours: {
+      type: Number,
+      min: [0, 'Время в пути должно быть больше 0'],
+      max: [L.ROUTE_DURATION_MAX, `Время в пути: не более ${L.ROUTE_DURATION_MAX} часов`],
+    },
     // Имя автора и владелец выставляет сервер (из учётной записи), клиент их не передаёт
     author: { type: String, required: true, trim: true },
     userId: { type: Number },

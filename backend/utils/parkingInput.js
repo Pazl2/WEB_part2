@@ -5,6 +5,9 @@ const L = require('../config/limits');
 // Поле userId из тела запроса НЕ читается: владелец берётся из токена.
 // PUT — полная замена: не переданные необязательные поля получают значения по умолчанию
 // (для координат это null: если их не передать, они сбрасываются).
+// Исключение — создание новой стоянки (options.requireCoordinates): координаты обязательны.
+// Адрес (address, до 200 символов) заполняет клиент автоматически по координатам,
+// сервер его только проверяет по длине и сохраняет.
 
 // Обязательная строка: trim, непустая, не длиннее max
 function requiredString(value, label, max) {
@@ -98,7 +101,7 @@ function parseCoordinates(body) {
   return { latitude: lat.value, longitude: lng.value };
 }
 
-function parseParkingInput(body) {
+function parseParkingInput(body, { requireCoordinates = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { error: 'Тело запроса должно быть JSON-объектом' };
   }
@@ -124,6 +127,9 @@ function parseParkingInput(body) {
 
   const coords = parseCoordinates(body);
   if (coords.error) return { error: coords.error };
+  if (requireCoordinates && coords.latitude === null) {
+    return { error: 'Для новой стоянки координаты обязательны: укажите latitude (широта) и longitude (долгота)' };
+  }
   value.latitude = coords.latitude;
   value.longitude = coords.longitude;
   return { value };

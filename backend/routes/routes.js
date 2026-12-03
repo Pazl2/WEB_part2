@@ -8,6 +8,9 @@ const { createRouteLimiter } = require('../middleware/rateLimiters');
 
 // Чтение открыто всем
 router.get('/', optionalAuth, routesController.getAllRoutes);
+// Стоянки рядом с ломаной маршрута; только admin. Объявлен до '/:id', чтобы путь
+// nearby-parkings не принимался за id
+router.post('/nearby-parkings', authenticateToken, requireAdmin, routesController.findNearbyParkings);
 router.get('/:id', optionalAuth, validateObjectId('id'), routesController.getRouteById);
 // Запись — только для администратора (сначала проверяется токен, затем роль);
 // создание дополнительно ограничено по частоте

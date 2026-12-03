@@ -72,6 +72,20 @@ module.exports = {
   // Не более 10 стоянок на один маршрут
   ROUTE_PARKINGS_MAX_COUNT: 10,
   ROUTE_SORTS: ['new', 'old', 'short', 'long'],
+  // Ломаная реального маршрута: в БД не больше 500 точек (если пришло больше, сервер сам
+  // прореживает её алгоритмом Рамера — Дугласа — Пекера); защитный предел на входе — 10000
+  ROUTE_PATH_MAX_POINTS: 500,
+  ROUTE_PATH_INPUT_MAX_POINTS: 10000,
+  // Время в пути, часов (необязательное поле)
+  ROUTE_DURATION_MAX: 1000,
+
+  // --- Стоянки рядом с маршрутом (POST /api/routes/nearby-parkings) ---
+  NEARBY_RADIUS_DEFAULT_KM: 15,
+  NEARBY_RADIUS_MAX_KM: 50,
+  NEARBY_PATH_MAX_POINTS: 2000,
+  NEARBY_RESULT_LIMIT: 50,
+  // Сколько стоянок максимум читается из БД по рамке вокруг ломаной (защита памяти)
+  NEARBY_FETCH_LIMIT: 5000,
 
   // --- Профиль пользователя ---
   // Аватар — data URL изображения; ограничение относится к самой картинке (после base64)
