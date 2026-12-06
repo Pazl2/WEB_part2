@@ -715,6 +715,8 @@ test('TC-37 Auth: код входа уходит письмом, повторн�
 
   const first = await api('/api/auth/login', { method: 'POST', body: { email, password } });
   assert.equal(first.status, 200);
+  // в тестовом режиме (NODE_ENV=test) провайдер всегда console — API сообщает об этом клиенту
+  assert.equal(first.body.delivery, 'console');
   const code = await waitForMailCode(email); // в тестовом режиме письмо печатается в консоль сервера
   assert.ok(!JSON.stringify(first.body).includes(code), 'код не должен попадать в ответ API');
 

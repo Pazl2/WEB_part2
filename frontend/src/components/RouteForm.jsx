@@ -37,6 +37,9 @@ const RADIUS_MAX = 50;
 const NEARBY_PATH_POINTS = 500; // путь для запроса прореживается на клиенте до этого числа точек
 const SEARCH_ZOOM = 12;
 
+// Постоянный пустой список: новый [] при каждом рендере ломал бы зависимости useMemo
+const NO_ITEMS = [];
+
 // Длина строки в символах (как на сервере: считаем кодовые точки, а не UTF-16)
 const len = (s) => [...s.trim()].length;
 
@@ -164,39 +167,36 @@ const savedPoint = (point, city) =>
 function ParkingPicker({ selected, onAdd, error }) {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 400);
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(null);
+  // Ответ хранится вместе с ключом запроса, для которого он получен: «идёт загрузка» вычисляется
+  // из ключей, поэтому setState в теле эффекта не вызывается
+  const [result, setResult] = useState({ key: null, items: [], error: null });
   const [retry, setRetry] = useState(0);
+
+  const requestKey = JSON.stringify([debouncedSearch, retry]);
+  const loading = result.key !== requestKey;
+  const items = result.items;
+  const loadError = result.key === requestKey ? result.error : null;
 
   const full = selected.length >= L.PARKINGS_MAX_COUNT;
   const selectedIds = new Set(selected.map((p) => p.id));
-
-  const load = useCallback(async (text, signal, isActual) => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const res = await fetchParkings({ search: text, limit: 50 }, { signal });
-      if (!isActual()) return;
-      setItems(res.data.items);
-    } catch (err) {
-      if (isCanceled(err) || !isActual()) return;
-      setLoadError(getErrorMessage(err));
-    } finally {
-      if (isActual()) setLoading(false);
-    }
-  }, []);
 
   // Защита от гонки: при новом поиске старый запрос отменяется, устаревший ответ не применяется
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
-    load(debouncedSearch, controller.signal, () => !cancelled);
+    fetchParkings({ search: debouncedSearch, limit: 50 }, { signal: controller.signal })
+      .then((res) => {
+        if (!cancelled) setResult({ key: requestKey, items: res.data.items, error: null });
+      })
+      .catch((err) => {
+        if (isCanceled(err) || cancelled) return;
+        setResult({ key: requestKey, items: [], error: getErrorMessage(err) });
+      });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [debouncedSearch, load, retry]);
+  }, [debouncedSearch, requestKey]);
 
   return (
     <div className="route-picker">
@@ -435,7 +435,7 @@ export default function RouteForm({ route = null, onSaved, onCancel, onDirtyChan
   }, [nearbyKey, debouncedRadius, logout]);
 
   const nearbyLoading = nearbyKey !== '' && nearbyState.key !== nearbyKey;
-  const nearbyItems = nearbyState.key === nearbyKey ? nearbyState.items : [];
+  const nearbyItems = nearbyState.key === nearbyKey ? nearbyState.items : NO_ITEMS;
   const nearbyError = nearbyState.key === nearbyKey ? nearbyState.error : null;
 
   const clearError = (name) => setErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
@@ -633,8 +633,8 @@ export default function RouteForm({ route = null, onSaved, onCancel, onDirtyChan
 
   const pickedPoints = useMemo(
     () => [
-      ...(pointA ? [{ lat: pointA.lat, lng: pointA.lng, label: 'A', kind: 'a' }] : []),
-      ...(pointB ? [{ lat: pointB.lat, lng: pointB.lng, label: 'B', kind: 'b' }] : []),
+      ...(pointA ? [{ lat: pointA.lat, lng: pointA.lng, label: 'A', kind: 'start' }] : []),
+      ...(pointB ? [{ lat: pointB.lat, lng: pointB.lng, label: 'B', kind: 'end' }] : []),
     ],
     [pointA, pointB]
   );

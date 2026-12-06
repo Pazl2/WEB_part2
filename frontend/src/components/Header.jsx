@@ -52,7 +52,9 @@ export default function Header() {
                   id={user ? user.id : null}
                   size="sm"
                 />
-                <span className="user-email">{user ? user.username || '' : ''}</span>
+                <span className="user-email" title={user ? user.username || '' : ''}>
+                  {user ? user.username || '' : ''}
+                </span>
               </Link>
               {user && user.role === 'admin' && <span className="user-role">админ</span>}
               <button type="button" className="btn btn-outline-light" onClick={logout}>

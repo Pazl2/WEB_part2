@@ -35,6 +35,59 @@
   scrollbar-width: thin;
 }
 
+/* ---------- Раскладка шапки: ничего не перекрывается ----------
+   Шапка — Flexbox с переносом строк. Логотип и меню не сжимаются меньше своего
+   содержимого (пункты меню всегда видны целиком и кликабельны), а если в строке
+   не хватает места, блок пользователя переносится на вторую строку. Ник внутри блока
+   пользователя обрезается многоточием (полный ник — в атрибуте title). */
+.header .header-inner {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.header .brand {
+  flex: none;
+}
+
+.header .nav {
+  flex: 1 1 auto;
+  min-width: min-content;
+}
+
+.header .nav-link {
+  flex: none;
+}
+
+.header .header-user {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.header .header-profile {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.header .user-email {
+  display: block;
+  min-width: 0;
+  max-width: 160px;
+}
+
+.header .user-role,
+.header .header-user .btn {
+  flex: none;
+}
+
+/* Подзаголовок логотипа прячем, пока шапка не стала достаточно широкой */
+@media (max-width: 1099px) {
+  .header .brand-sub {
+    display: none;
+  }
+}
+
 /* ---------- Телефоны: ширина экрана до 640px ---------- */
 @media (max-width: 640px) {
   /* Навигация уходит второй строкой под логотип (Flexbox: перенос строк) */
@@ -59,6 +112,28 @@
 
   .header .btn {
     min-height: 44px;
+  }
+
+  /* На телефонах ник остаётся видимым (в App.css он скрыт): блок пользователя
+     уходит на свою строку между логотипом и меню и занимает всю ширину */
+  .header .header-user {
+    order: 2;
+    flex: 1 1 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .header .header-profile {
+    flex: 1 1 auto;
+  }
+
+  .header .user-email {
+    display: block;
+    max-width: none;
+  }
+
+  .header .nav {
+    min-width: 0;
   }
 }
 

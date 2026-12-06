@@ -98,9 +98,10 @@ async function login(req, res, next) {
 
     // Код уходит письмом на email пользователя (в режиме console — в консоль сервера).
     // Сам код и данные провайдера в логи не пишутся.
+    let provider;
     try {
       const mail = buildLoginCodeMail({ code, ttlMinutes: CODE_TTL_MS / 60000 });
-      await sendMail({ to: user.email, ...mail });
+      ({ provider } = await sendMail({ to: user.email, ...mail }));
     } catch (err) {
       if (!err.status) throw err; // не ошибка отправки — обычная обработка 500
       // Письмо не ушло: код, который пользователь не получит, не оставляем действующим
@@ -114,9 +115,16 @@ async function login(req, res, next) {
       return res.status(err.status).json({ error });
     }
 
+    // delivery сообщает клиенту, куда ушёл код: 'email' — письмом (smtp, brevo),
+    // 'console' — в консоль сервера (режим разработки, MAIL_PROVIDER=console)
+    const delivery = provider === 'console' ? 'console' : 'email';
     res.status(200).json({
-      message: 'Пароль верный. Код подтверждения отправлен на email',
+      message:
+        delivery === 'email'
+          ? 'Пароль верный. Код подтверждения отправлен на email'
+          : 'Пароль верный. Код подтверждения выведен в консоль сервера',
       email: user.email,
+      delivery,
     });
   } catch (err) {
     next(err);

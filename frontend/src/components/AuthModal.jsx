@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { registerUser, loginUser, verifyCode, getErrorMessage } from '../api';
+import { codeSentMessage } from '../utils/auth';
 
 const TITLES = { login: 'Вход', register: 'Регистрация', code: 'Подтверждение входа' };
 const BUTTONS = { login: 'Получить код', register: 'Зарегистрироваться', code: 'Подтвердить' };
@@ -40,9 +41,10 @@ export default function AuthModal({ onClose, onLogin }) {
         setMode('login');
         setMessage('Регистрация выполнена. Теперь войдите');
       } else if (mode === 'login') {
-        await loginUser(cleanEmail, password);
+        const res = await loginUser(cleanEmail, password);
         setMode('code');
-        setMessage('Код подтверждения выведен в консоль сервера');
+        // Способ доставки сообщает backend: письмо на почту или консоль сервера
+        setMessage(codeSentMessage(res.data && res.data.delivery, cleanEmail));
       } else {
         const res = await verifyCode(cleanEmail, code.trim());
         const { token, user } = res.data;
@@ -120,7 +122,7 @@ export default function AuthModal({ onClose, onLogin }) {
 
           {mode === 'code' && (
             <label className="field">
-              <span>Код из консоли сервера</span>
+              <span>Код из письма</span>
               <input
                 value={code}
                 onChange={(e) => setCode(e.target.value)}

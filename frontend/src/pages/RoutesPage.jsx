@@ -12,7 +12,6 @@ import StateView from '../components/StateView';
 import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import RouteForm from '../components/RouteForm';
-import UserLink from '../components/UserLink';
 import DifficultyBadge from '../components/DifficultyBadge';
 import { DIFFICULTIES, formatDistance, getRouteId } from '../utils/routes';
 import { canManageRoutes } from '../utils/permissions';
@@ -190,9 +189,6 @@ export default function RoutesPage() {
                     ))}
                   </div>
                   <p className="route-meta">Стоянок: {(r.parkings || []).length}</p>
-                  <small className="route-meta">
-                    Автор: {r.user ? <UserLink id={r.user.id}>{r.user.username}</UserLink> : r.author || 'неизвестен'}
-                  </small>
                 </div>
               </li>
             ))}

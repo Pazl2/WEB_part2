@@ -35,6 +35,8 @@ docker-compose up --build
 - `http://localhost:5000/health` — backend, ответ `{"status":"ok",...}`; API также доступно через Nginx по `http://localhost/api`;
 - `docker ps` — все контейнеры в состоянии `Up`, у backend и баз `healthy`;
 - (необязательно) большой набор демо-данных (основной способ): `docker-compose exec backend npm run seed:all` (пересоздать: `… npm run seed:all -- --reset`); все названия стоянок и тексты в нём демонстрационные. Старые демо-посты: `docker-compose exec backend npm run seed`.
+- маршруты сид не создаёт — их добавляют вручную через приложение. Удалить ранее созданные демо-маршруты (удаляются **все** маршруты): `docker-compose exec backend npm run routes:clear -- --yes` (без `--yes` команда только покажет их число; без Docker: `npm run routes:clear -- --yes` в папке `backend`).
+- выдать пользователю права администратора: `docker-compose exec backend npm run make-admin -- email@example.com` (без Docker: `npm run make-admin -- email@example.com` в папке `backend`). Роль читается из БД при каждом запросе; клиент подтягивает её при загрузке страницы, поэтому после смены роли обновите страницу, а если кнопки администратора не появились — выйдите и войдите заново.
 
 Остановка: `docker-compose down` (данные БД сохраняются в томах `pgdata` и `mongodata`); `docker-compose down -v` удалит и тома.
 

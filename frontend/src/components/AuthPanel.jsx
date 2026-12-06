@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { registerUser, loginUser, verifyCode, getErrorMessage } from '../api';
+import { codeSentMessage } from '../utils/auth';
 
 export default function AuthPanel({ token, onLogin, onLogout }) {
   const [mode, setMode] = useState('login');
@@ -38,9 +39,10 @@ export default function AuthPanel({ token, onLogin, onLogout }) {
         setMode('login');
         setMessage('Регистрация выполнена. Теперь войдите');
       } else if (mode === 'login') {
-        await loginUser(email.trim(), password);
+        const res = await loginUser(email.trim(), password);
         setMode('code');
-        setMessage('Код подтверждения выведен в консоль сервера');
+        // Способ доставки сообщает backend: письмо на почту или консоль сервера
+        setMessage(codeSentMessage(res.data && res.data.delivery, email.trim()));
       } else {
         const res = await verifyCode(email.trim(), code.trim());
         localStorage.setItem('token', res.data.token);
@@ -83,7 +85,7 @@ export default function AuthPanel({ token, onLogin, onLogout }) {
         <input
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          placeholder="Код из консоли сервера"
+          placeholder="Код из письма"
           required
         />
       )}

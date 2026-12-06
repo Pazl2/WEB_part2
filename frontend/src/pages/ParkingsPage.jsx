@@ -15,7 +15,6 @@ import EmptyState from '../components/EmptyState';
 import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import ParkingForm from '../components/ParkingForm';
-import UserLink from '../components/UserLink';
 import MapView from '../components/MapView';
 import { AMENITIES, PARKING_LIMITS, formatPrice, isCanceled } from '../utils/parkings';
 import { canManageParkings } from '../utils/permissions';
@@ -376,9 +375,6 @@ export default function ParkingsPage() {
                     <p className="parking-meta">
                       Мест для фур: {p.capacity != null ? p.capacity : 'не указано'}
                     </p>
-                    <small className="parking-meta">
-                      Автор: {p.user ? <UserLink id={p.user.id}>{p.user.username}</UserLink> : 'неизвестен'}
-                    </small>
                   </div>
                 </li>
               ))}

@@ -9,7 +9,6 @@ import StateView from '../components/StateView';
 import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import RouteForm from '../components/RouteForm';
-import UserLink from '../components/UserLink';
 import DifficultyBadge from '../components/DifficultyBadge';
 import MapView from '../components/MapView';
 import { formatDistance, formatHours, getRouteId } from '../utils/routes';
@@ -125,8 +124,8 @@ function RouteDetails({ route, canEdit, deleting, actionError, onEdit, onDelete 
   const mapLine = hasPath ? route.path : mapMarkers.length > 1 ? mapMarkers.map((m) => [m.lat, m.lng]) : undefined;
   // Начало (A) и конец (B) маршрута
   const ends = [
-    route.fromPoint && { lat: route.fromPoint.lat, lng: route.fromPoint.lng, label: 'A', kind: 'a' },
-    route.toPoint && { lat: route.toPoint.lat, lng: route.toPoint.lng, label: 'B', kind: 'b' },
+    route.fromPoint && { lat: route.fromPoint.lat, lng: route.fromPoint.lng, label: 'A', kind: 'start' },
+    route.toPoint && { lat: route.toPoint.lat, lng: route.toPoint.lng, label: 'B', kind: 'end' },
   ].filter(Boolean);
   const showMap = mapMarkers.length > 0 || Boolean(mapLine) || ends.length > 0;
 
@@ -169,8 +168,6 @@ function RouteDetails({ route, canEdit, deleting, actionError, onEdit, onDelete 
               ))}
             </div>
           </dd>
-          <dt>Автор</dt>
-          <dd>{route.user ? <UserLink id={route.user.id}>{route.user.username}</UserLink> : route.author || 'неизвестен'}</dd>
           <dt>Добавлен</dt>
           <dd>{formatDate(route.createdAt)}</dd>
           {route.updatedAt && route.updatedAt !== route.createdAt && (

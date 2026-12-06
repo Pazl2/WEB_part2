@@ -49,9 +49,9 @@ async function fetchJson(url, signal) {
     return await response.json();
   } catch (err) {
     if (err.status) throw err;
-    if (timedOut) throw new Error('Сервис карт не ответил за 10 секунд. Повторите попытку позже');
+    if (timedOut) throw new Error('Сервис карт не ответил за 10 секунд. Повторите попытку позже', { cause: err });
     if (signal && signal.aborted) throw abortError();
-    throw new Error('Нет связи с сервисом карт. Проверьте подключение к интернету');
+    throw new Error('Нет связи с сервисом карт. Проверьте подключение к интернету', { cause: err });
   } finally {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onAbort);

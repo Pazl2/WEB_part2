@@ -10,7 +10,8 @@
     "seed": "node scripts/seed.js",
     "seed:all": "node scripts/seed-all.js",
     "seed:parkings": "node scripts/seed-parkings.js",
-    "seed:routes": "node scripts/seed-routes.js",
+    "routes:clear": "node scripts/clear-routes.js",
+    "make-admin": "node scripts/make-admin.js",
     "migrate:authors": "node scripts/migrate-authors.js"
   },
   "repository": {

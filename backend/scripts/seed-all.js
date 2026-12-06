@@ -1,7 +1,10 @@
 require('dotenv').config();
 
 // Большой набор ДЕМОНСТРАЦИОННЫХ данных: администратор, 40 пользователей, 60 стоянок вдоль трасс
-// Европы, 25 маршрутов, 150 постов, 400 комментариев с неравномерными лайками, 300 сообщений чата.
+// Европы, 150 постов, 400 комментариев с неравномерными лайками, 300 сообщений чата.
+// Маршруты сид НЕ создаёт: это были бы ломаные между городами, а не реальные дороги —
+// пользователь добавляет маршруты вручную через приложение (удалить ранее созданные сидом
+// демо-маршруты: npm run routes:clear -- --yes).
 // ВНИМАНИЕ: названия стоянок, ники и все тексты выдуманы для показа проекта; реальны только
 // города и их приблизительные координаты.
 //
@@ -9,7 +12,8 @@ require('dotenv').config();
 //   npm run seed:all -- --reset    — удалить ТОЛЬКО данные сида и создать заново
 //
 // Данные сида определяются по email пользователей вида *@seed.eurotruck.test и по принадлежности
-// к ним контента (стоянки, маршруты, посты, комментарии и сообщения чата). Остальные данные
+// к ним контента (стоянки, посты, комментарии и сообщения чата; а при --reset ещё и маршруты,
+// созданные прежними версиями сида). Остальные данные
 // не затрагиваются. Всё детерминировано: случайные числа даёт собственный генератор с
 // фиксированным зерном, а не Math.random.
 //
@@ -18,7 +22,6 @@ require('dotenv').config();
 // код печатается в консоль сервера); отдельных кодов в БД сид не хранит.
 
 const D = require('./seed-all-data');
-const geo = require('../utils/geo');
 
 const SEED_EMAIL_DOMAIN = 'seed.eurotruck.test';
 const DEFAULT_PASSWORD = 'Seed12345!';
@@ -27,11 +30,6 @@ const PRNG_SEED = 20261202;
 
 const COUNTS = { users: 40, posts: 150, comments: 400, chat: 300 };
 const POSTS_BY_CATEGORY = { Общее: 35, Границы: 35, Стоянки: 40, Дороги: 40 };
-const PATH_MAX_POINTS = 120; // точек в ломаной маршрута
-const PATH_DETOUR = 1.15; // длина дороги относительно ломаной по городам
-const PARKING_NEAR_PATH_KM = 15;
-const PARKING_VERTEX_KM = 12; // стоянки не дальше стольких км от отрезка становятся вершинами ломаной
-const ROUTE_PARKINGS_MAX = 10;
 
 // --- Генератор псевдослучайных чисел (mulberry32): одно зерно — одна и та же последовательность ---
 function mulberry32(seed) {
@@ -174,105 +172,6 @@ function genParkings(R) {
   });
 }
 
-// Ломаная маршрута: города по порядку, между ними — ближайшие стоянки (вершины),
-// затем линейная интерполяция до PATH_MAX_POINTS точек (без внешних API)
-function buildPath(waypoints, parkings) {
-  const base = waypoints.map((c) => [c.lat, c.lng]);
-
-  // Каждая стоянка привязывается к ближайшему отрезку, если лежит не дальше PARKING_VERTEX_KM
-  const perSegment = base.slice(1).map(() => []);
-  parkings.forEach((p) => {
-    const point = [p.latitude, p.longitude];
-    let best = null;
-    for (let i = 1; i < base.length; i += 1) {
-      const { distanceKm, t } = geo.projectOnSegment(point, base[i - 1], base[i]);
-      if (!best || distanceKm < best.distanceKm) best = { segment: i - 1, distanceKm, t };
-    }
-    if (best && best.distanceKm <= PARKING_VERTEX_KM) perSegment[best.segment].push({ point, t: best.t });
-  });
-
-  const vertices = [base[0]];
-  for (let i = 0; i < perSegment.length; i += 1) {
-    perSegment[i].sort((x, y) => x.t - y.t).forEach((v) => vertices.push(v.point));
-    vertices.push(base[i + 1]);
-  }
-  // Подряд идущие совпадающие вершины не нужны
-  const verts = vertices.filter((v, i) => i === 0 || v[0] !== vertices[i - 1][0] || v[1] !== vertices[i - 1][1]);
-
-  // Интерполяция: свободные точки делятся между отрезками пропорционально длине
-  const extra = Math.max(0, PATH_MAX_POINTS - verts.length);
-  const lengths = verts.slice(1).map((v, i) => geo.haversineKm(verts[i], v));
-  const total = lengths.reduce((s, l) => s + l, 0) || 1;
-  const path = [verts[0]];
-  for (let i = 1; i < verts.length; i += 1) {
-    const k = Math.min(Math.floor((extra * lengths[i - 1]) / total), Math.ceil(lengths[i - 1] / 3));
-    for (let j = 1; j <= k; j += 1) {
-      const f = j / (k + 1);
-      path.push([
-        round5(verts[i - 1][0] + (verts[i][0] - verts[i - 1][0]) * f),
-        round5(verts[i - 1][1] + (verts[i][1] - verts[i - 1][1]) * f),
-      ]);
-    }
-    path.push([round5(verts[i][0]), round5(verts[i][1])]);
-  }
-  path[0] = [round5(path[0][0]), round5(path[0][1])];
-  return path;
-}
-
-function genRoutes(R, parkings, now) {
-  const byName = new Map(D.CITIES.map((c) => [c.name, c]));
-  return D.ROUTES.map((names, index) => {
-    const waypoints = names.map((n) => {
-      const city = byName.get(n);
-      if (!city) throw new Error(`Маршрут ${index + 1}: города «${n}» нет в списке CITIES`);
-      return city;
-    });
-    const path = buildPath(waypoints, parkings);
-    if (path.length > PATH_MAX_POINTS) throw new Error(`Маршрут ${index + 1}: в ломаной ${path.length} точек`);
-
-    const lengthKm = geo.polylineLengthKm(path);
-    const distanceKm = Math.min(20000, Math.max(1, Math.round(lengthKm * PATH_DETOUR)));
-    const countries = [...new Set(waypoints.map((c) => c.country))];
-
-    // Стоянки не дальше 15 км от пути; если их больше 10 — равномерно по длине пути
-    const near = parkings
-      .map((p, parkingIndex) => ({ parkingIndex, ...geo.nearestOnPath(path, [p.latitude, p.longitude]) }))
-      .filter((x) => x.distanceKm <= PARKING_NEAR_PATH_KM)
-      .sort((x, y) => x.positionKm - y.positionKm);
-    let chosen = near;
-    if (near.length > ROUTE_PARKINGS_MAX) {
-      const indexes = new Set();
-      for (let i = 0; i < ROUTE_PARKINGS_MAX; i += 1) indexes.add(Math.round((i * (near.length - 1)) / (ROUTE_PARKINGS_MAX - 1)));
-      chosen = [...indexes].map((i) => near[i]);
-    }
-
-    const difficulty =
-      distanceKm > 1800 || countries.length >= 5 ? 'Сложный' : distanceKm > 800 || countries.length >= 3 ? 'Средний' : 'Лёгкий';
-    const durationHours = round1(distanceKm / 58 + (countries.length - 1));
-    const first = waypoints[0];
-    const last = waypoints[waypoints.length - 1];
-    const days = R.int(1, 90);
-    const createdAt = new Date(now - days * DAY_MS - R.int(0, 86399) * 1000);
-    return {
-      title: `${first.name} — ${last.name}${D.ROUTE_TITLE_SUFFIX[index] || ''}`,
-      description:
-        `${R.pick(D.ROUTE_DESCRIPTIONS)} Протяжённость около ${distanceKm} км, в пути примерно ${Math.round(durationHours)} ч; ` +
-        `по пути стоянок: ${chosen.length}. Демонстрационные данные.`,
-      fromCity: first.name,
-      toCity: last.name,
-      countries,
-      distanceKm,
-      difficulty,
-      durationHours,
-      fromPoint: { lat: first.lat, lng: first.lng },
-      toPoint: { lat: last.lat, lng: last.lng },
-      path,
-      parkingIndexes: chosen.map((x) => x.parkingIndex),
-      createdAt,
-    };
-  });
-}
-
 // Слоты текстов: города, число, часы и т. д.
 function randomVars(R) {
   const a = R.pick(D.CITIES);
@@ -387,10 +286,9 @@ function generate(now = Date.now()) {
   const R = makeRandom(mulberry32(PRNG_SEED));
   const users = genUsers(R, now);
   const parkings = genParkings(R);
-  const routes = genRoutes(R, parkings, now);
   const { posts, activity, karma, likesTotal } = genPosts(R, users, now);
   const chat = genChat(R, users, activity, now);
-  return { users, parkings, routes, posts, chat, karma, likesTotal };
+  return { users, parkings, posts, chat, karma, likesTotal };
 }
 
 // ------------------------------------------------------------------ Запись в БД
@@ -425,7 +323,8 @@ async function resetSeed({ sequelize, Op, User, Parking, Post, Route, ChatMessag
   const parkingIds = parkingRows.map((p) => p.id);
 
   // Сначала MongoDB, потом PostgreSQL: если что-то упадёт, пользователи останутся,
-  // и повторный запуск с --reset дочистит остальное (все шаги идемпотентны)
+  // и повторный запуск с --reset дочистит остальное (все шаги идемпотентны).
+  // Маршруты сид больше не создаёт, но удаляем и те, что создали его прежние версии
   const posts = await Post.deleteMany({ userId: { $in: ids } });
   await Post.updateMany({ 'comments.userId': { $in: ids } }, { $pull: { comments: { userId: { $in: ids } } } });
   const routes = await Route.deleteMany({ userId: { $in: ids } });
@@ -495,35 +394,13 @@ async function main() {
 
     // --- Стоянки: владелец — админ сида, ключ — название + город ---
     created = 0;
-    const parkingIds = [];
     for (const p of data.parkings) {
       const existing = await Parking.findOne({ where: { userId: adminId, name: p.name, city: p.city } });
-      if (existing) {
-        parkingIds.push(existing.id);
-        continue;
-      }
-      const row = await Parking.create({ ...p, userId: adminId });
-      parkingIds.push(row.id);
+      if (existing) continue;
+      await Parking.create({ ...p, userId: adminId });
       created += 1;
     }
     summary['Стоянки'] = { created, existing: data.parkings.length - created };
-
-    // --- Маршруты: ключ — название маршрута у админа сида ---
-    const newRoutes = [];
-    for (const r of data.routes) {
-      const existing = await Route.exists({ userId: adminId, title: r.title });
-      if (existing) continue;
-      const { parkingIndexes, ...fields } = r;
-      newRoutes.push({
-        ...fields,
-        parkingIds: parkingIndexes.map((i) => parkingIds[i]),
-        author: userNames[0],
-        userId: adminId,
-        updatedAt: r.createdAt,
-      });
-    }
-    await insertRaw(Route, newRoutes);
-    summary['Маршруты'] = { created: newRoutes.length, existing: data.routes.length - newRoutes.length };
 
     // --- Посты с комментариями и лайками: если сид-посты уже есть, повторно не создаются ---
     const postsExisting = await Post.countDocuments({ userId: { $in: userIds } });

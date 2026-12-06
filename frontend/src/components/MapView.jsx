@@ -6,11 +6,14 @@ import '../styles/map.css';
 // Универсальная карта: Leaflet + плитки OpenStreetMap (ключи не нужны).
 // Props:
 //   markers      [{ id, lat, lng, title, label?, kind? }] — маркеры; label (номер) выводится в кружке,
-//                kind задаёт вид: 'parking' (по умолчанию, значок P), 'a', 'b', 'picked'
+//                kind задаёт вид: 'parking' (по умолчанию, значок P), 'selected', 'picked',
+//                'start' и 'end' (начало и конец маршрута; прежние 'a' и 'b' тоже принимаются).
+//                Начало и конец рисуются в отдельном слое над всеми остальными маркерами
 //   line         [[lat, lng], …] — ломаная (необязательно); lineDashed — пунктиром (прямая «на глаз»)
 //   height       высота (число — px, или строка CSS); по умолчанию из map.css (480 / 320 px)
 //   onPick(lat, lng)    клик по карте выбирает точку (необязательно)
 //   pickedPoints [{ lat, lng, label?, kind? }] — выбранные точки, рисуются отдельными маркерами
+//                (kind 'start' / 'end' — точки A и B маршрута, подписи «A» и «B» по умолчанию)
 //   onMarkerClick(id)   клик по маркеру (необязательно)
 //   fitToData    подгонять границы под данные при каждом их изменении (по умолчанию true);
 //                false — только при первом показе (формы, где пользователь сам двигает карту)
@@ -27,7 +30,22 @@ const DEFAULT_ZOOM = 4;
 const SINGLE_POINT_ZOOM = 11; // уровень «город» для одной точки
 const MAX_FIT_ZOOM = 14;
 const PIN_SIZE = 34;
+const END_PIN_SIZE = 46; // начало и конец маршрута крупнее остальных маркеров
 const LINE_COLOR = '#d68f0a';
+
+// Порядок слоёв карты (z-index панелей Leaflet): плитки 200, свои линии 380 (ниже всех маркеров),
+// маркеры стоянок 600 (стандартная markerPane), выбранные точки — выше стоянок через zIndexOffset,
+// начало и конец маршрута — своя панель 650, выше любых маркеров стоянок при любом масштабе
+const LINE_PANE = 'routeLinePane';
+const LINE_PANE_Z = 380;
+const ENDS_PANE = 'routeEndsPane';
+const ENDS_PANE_Z = 650;
+const PICKED_Z_OFFSET = 1000;
+
+// Нормализация вида маркера: 'a' → 'start', 'b' → 'end'
+const normalizeKind = (kind) => (kind === 'a' ? 'start' : kind === 'b' ? 'end' : kind);
+const isEndKind = (kind) => kind === 'start' || kind === 'end';
+const DEFAULT_END_LABEL = { start: 'A', end: 'B' };
 
 const roundCoord = (n) => Number(n.toFixed(6));
 
@@ -36,15 +54,30 @@ const wrapLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
 
 // Значок маркера: кружок с номером, буквой или P (собственный DOM-элемент, стили в map.css)
 function createIcon(item, defaultLabel) {
+  const kind = normalizeKind(item.kind) || 'parking';
+  const size = isEndKind(kind) ? END_PIN_SIZE : PIN_SIZE;
   const el = document.createElement('div');
-  el.className = `map-pin map-pin-${item.kind || 'parking'}`;
+  el.className = `map-pin map-pin-${kind}`;
   el.textContent = item.label != null ? String(item.label) : defaultLabel;
   return L.divIcon({
     html: el,
     className: 'map-pin-wrap',
-    iconSize: [PIN_SIZE, PIN_SIZE],
-    iconAnchor: [PIN_SIZE / 2, PIN_SIZE / 2],
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
   });
+}
+
+// Параметры маркера: начало и конец — в своей панели поверх всех, выбранные точки — выше стоянок
+function markerLayerOptions(item, defaultLabel) {
+  const kind = normalizeKind(item.kind);
+  const options = { icon: createIcon(item, defaultLabel) };
+  if (isEndKind(kind)) {
+    options.pane = ENDS_PANE;
+    options.zIndexOffset = PICKED_Z_OFFSET;
+  } else if (kind === 'picked') {
+    options.zIndexOffset = PICKED_Z_OFFSET;
+  }
+  return options;
 }
 
 // Точки, под которые подгоняются границы: маркеры, линия и выбранные точки
@@ -109,6 +142,9 @@ export default function MapView({
   // поэтому на странице остаётся ровно одна карта.
   useEffect(() => {
     const map = L.map(containerRef.current, { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM, minZoom: 2, worldCopyJump: true });
+    // Отдельные панели: линия маршрута ниже всех маркеров, начало и конец (A и B) — выше всех
+    map.createPane(LINE_PANE).style.zIndex = String(LINE_PANE_Z);
+    map.createPane(ENDS_PANE).style.zIndex = String(ENDS_PANE_Z);
     const tiles = L.tileLayer(TILES_URL, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
     // Если плитки не загружаются (нет сети), об этом сообщается подписью над картой
     tiles.on('tileerror', () => setTilesFailed(true));
@@ -123,12 +159,16 @@ export default function MapView({
     // Карта в модальном окне и на скрытых вкладках: при изменении размера контейнера пересчитываем
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => map.invalidateSize()) : null;
     if (observer) observer.observe(containerRef.current);
+    // В модальном окне размер контейнера устанавливается не сразу (анимация появления,
+    // раскладка окна), поэтому пересчёт размера повторяется после открытия
     const frame = requestAnimationFrame(() => map.invalidateSize());
+    const lateTimer = setTimeout(() => map.invalidateSize(), 250);
 
     mapRef.current = map;
     fittedRef.current = false;
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(lateTimer);
       if (observer) observer.disconnect();
       mapRef.current = null;
       map.remove();
@@ -140,8 +180,9 @@ export default function MapView({
     const map = mapRef.current;
     if (!map) return undefined;
     const layers = latestRef.current.markers.map((marker) => {
+      const kind = normalizeKind(marker.kind);
       const item = L.marker([marker.lat, marker.lng], {
-        icon: createIcon(marker, 'P'),
+        ...markerLayerOptions(marker, isEndKind(kind) ? DEFAULT_END_LABEL[kind] : 'P'),
         title: marker.title || undefined,
         alt: marker.title || 'Маркер на карте',
         interactive: clickable,
@@ -167,6 +208,7 @@ export default function MapView({
       color: LINE_COLOR,
       weight: 5,
       opacity: 0.9,
+      pane: LINE_PANE,
       dashArray: lineDashed ? '8 10' : undefined,
     }).addTo(map);
     return () => removeLayer(layer);
@@ -179,7 +221,10 @@ export default function MapView({
     if (!map || !points || points.length === 0) return undefined;
     const layers = points.map((point) =>
       L.marker([point.lat, point.lng], {
-        icon: createIcon({ kind: 'picked', ...point }, '✓'),
+        ...markerLayerOptions(
+          { kind: 'picked', ...point },
+          isEndKind(normalizeKind(point.kind)) ? DEFAULT_END_LABEL[normalizeKind(point.kind)] : '✓'
+        ),
         interactive: false,
         keyboard: false,
       }).addTo(map)

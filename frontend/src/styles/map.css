@@ -83,15 +83,25 @@
   color: #fff;
 }
 
-/* Начало и конец маршрута */
-.map-pin-a {
-  background: #2e7d32;
+/* Начало (A) и конец (B) маршрута: крупнее остальных маркеров (46 px против 34), контрастные
+   цвета, белая обводка и тёмное кольцо — заметны на любой подложке и при любом масштабе.
+   Лежат в отдельной панели карты поверх всех маркеров стоянок (см. MapView) */
+.map-pin-start,
+.map-pin-end {
+  border-width: 3px;
+  font-size: 22px;
+  font-weight: 800;
   color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 2px #1b1f2a, 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 
-.map-pin-b {
+.map-pin-start {
+  background: #1b7a35;
+}
+
+.map-pin-end {
   background: #c62828;
-  color: #fff;
 }
 
 .leaflet-marker-icon.leaflet-interactive:hover .map-pin,

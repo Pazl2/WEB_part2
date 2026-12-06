@@ -37,8 +37,11 @@ export default function PostList({ token, user, socket, onAuthLost }) {
 
   const [posts, setPosts] = useState([]);
   const [meta, setMeta] = useState(EMPTY_META);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  // Ключ последнего применённого ответа и ошибка загрузки (с ключом запроса, для которого она возникла).
+  // Признак «идёт загрузка» вычисляется из ключей, поэтому setState в теле эффекта не вызывается.
+  const [loadedKey, setLoadedKey] = useState(null);
+  const [errorState, setErrorState] = useState({ key: null, message: null });
+  const [retryTick, setRetryTick] = useState(0); // увеличивается кнопкой «Повторить»
   // null — окно закрыто; { post: null } — новый пост; { post } — редактирование
   const [modal, setModal] = useState(null);
   const { notice, notify, closeNotice } = useNotice();
@@ -55,42 +58,61 @@ export default function PostList({ token, user, socket, onAuthLost }) {
     [search, tag, category, sort, page]
   );
 
-  // silent: обновить данные без спиннера (после сохранения, удаления и событий сокета)
-  const reload = useCallback(
-    async (requestParams, { silent = false } = {}) => {
-      const id = ++requestId.current;
-      if (!silent) {
-        setLoading(true);
-        setError(null);
-      }
-      try {
-        const res = await fetchPosts(requestParams);
-        if (id !== requestId.current) return;
-        const { items, total, totalPages, categoryCounts } = res.data;
-        setPosts(items);
-        setMeta({ total, totalPages, categoryCounts });
-        setError(null);
-        // Страница из адреса больше, чем есть на самом деле (старая ссылка, удалённые посты)
-        if (totalPages >= 1 && requestParams.page > totalPages) updateParams({ page: totalPages });
-      } catch (err) {
-        if (id !== requestId.current) return;
-        if (!silent) setError(getErrorMessage(err));
-      } finally {
-        if (!silent && id === requestId.current) setLoading(false);
-      }
+  // Ключ текущего запроса: меняется при смене фильтров, страницы и при нажатии «Повторить»
+  const requestKey = useMemo(() => JSON.stringify([query, retryTick]), [query, retryTick]);
+  const loading = loadedKey !== requestKey && errorState.key !== requestKey;
+  const error = errorState.key === requestKey ? errorState.message : null;
+
+  // Применение ответа сервера (вызывается только из колбэков промиса, не из тела эффекта)
+  const applyPage = useCallback(
+    (data, requestParams, key) => {
+      const { items, total, totalPages, categoryCounts } = data;
+      setPosts(items);
+      setMeta({ total, totalPages, categoryCounts });
+      setLoadedKey(key);
+      setErrorState((prev) => (prev.key === null ? prev : { key: null, message: null }));
+      // Страница из адреса больше, чем есть на самом деле (старая ссылка, удалённые посты)
+      if (totalPages >= 1 && requestParams.page > totalPages) updateParams({ page: totalPages });
     },
     [updateParams]
   );
 
+  // Тихое обновление без спиннера (после сохранения, удаления и событий сокета);
+  // key — ключ запроса, для которого грузим данные
+  const load = useCallback(
+    async (requestParams, key) => {
+      const id = ++requestId.current;
+      try {
+        const res = await fetchPosts(requestParams);
+        if (id !== requestId.current) return;
+        applyPage(res.data, requestParams, key);
+      } catch {
+        // при тихом обновлении ошибку не показываем: на экране остаются прежние данные
+      }
+    },
+    [applyPage]
+  );
+
+  // Основная загрузка при смене фильтров, страницы и по кнопке «Повторить».
+  // Состояние меняется только в колбэках промиса; устаревший ответ отбрасывается по requestId.
   useEffect(() => {
-    reload(query);
-  }, [query, reload]);
+    const id = ++requestId.current;
+    fetchPosts(query)
+      .then((res) => {
+        if (id === requestId.current) applyPage(res.data, query, requestKey);
+      })
+      .catch((err) => {
+        if (id === requestId.current) setErrorState({ key: requestKey, message: getErrorMessage(err) });
+      });
+  }, [query, requestKey, applyPage]);
 
   // Актуальные значения для обработчиков сокета (чтобы не переподписываться при каждом вводе)
   const queryRef = useRef(query);
+  const requestKeyRef = useRef(requestKey);
   const modalRef = useRef(modal);
   useEffect(() => {
     queryRef.current = query;
+    requestKeyRef.current = requestKey;
     modalRef.current = modal;
   });
 
@@ -102,7 +124,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
     let timer = null;
     const refresh = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => reload(queryRef.current, { silent: true }), 300);
+      timer = setTimeout(() => load(queryRef.current, requestKeyRef.current), 300);
     };
     const info = (e, text) => {
       if (!user || e.actorId !== user.id) notify(text, 'info');
@@ -148,7 +170,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
       clearTimeout(timer);
       for (const [event, handler] of Object.entries(handlers)) socket.off(event, handler);
     };
-  }, [socket, user, reload, notify]);
+  }, [socket, user, load, notify]);
 
   const handleFailure = (err, prefix) => {
     // 401 — токен недействителен, выходим из аккаунта.
@@ -167,7 +189,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
     notify(wasEdit ? 'Изменения сохранены' : 'Пост добавлен', 'success');
     // Новый пост попадает в начало первой страницы — переходим к ней
     if (!wasEdit && page !== 1) updateParams({ page: 1 });
-    else reload(query, { silent: true });
+    else load(query, requestKey);
   };
 
   const updatePostInList = (updated) => {
@@ -185,7 +207,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
       if (posts.length === 1 && page > 1) {
         updateParams({ page: page - 1 }); // удалили последний пост страницы — переходим на предыдущую
       } else {
-        reload(query, { silent: true });
+        load(query, requestKey);
       }
     } catch (err) {
       setPosts((prev) => {
@@ -275,7 +297,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
         <StateView
           loading={loading}
           error={error}
-          onRetry={() => reload(query)}
+          onRetry={() => setRetryTick((n) => n + 1)}
         >
           <div className="stats">
             <span className="chip chip-strong">Всего: {allCount}</span>
