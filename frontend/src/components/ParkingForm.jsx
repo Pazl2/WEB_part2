@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import { createParking, updateParking, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
-import YandexMap from './YandexMap';
+import useReverseGeocode from '../hooks/useReverseGeocode';
+import MapView from './MapView';
+import PlaceSearch from './PlaceSearch';
 import { AMENITIES, PARKING_LIMITS as L } from '../utils/parkings';
 import '../styles/parkings.css';
 import '../styles/responsive.css';
@@ -21,24 +23,33 @@ const EMPTY_FORM = {
   longitude: '',
 };
 
-// Границы координат (как в backend/config/limits.js: PARKING_LAT_MAX, PARKING_LNG_MAX)
-const LAT_MAX = 90;
-const LNG_MAX = 180;
 // Пустой список маркеров: в форме карта только выбирает точку
 const NO_MARKERS = [];
+// Масштаб карты после выбора места в поиске
+const SEARCH_ZOOM = 13;
 
 // Длина строки в символах (как на сервере: считаем кодовые точки, а не UTF-16)
 const len = (s) => [...s.trim()].length;
 
-// Координата из поля формы: пустая строка — не задана (value: null), допускается запятая.
-// Возвращает { value } или { error }
-function parseCoord(raw, label, max) {
-  const text = raw.trim().replace(',', '.');
-  if (text === '') return { value: null };
-  if (!/^[+-]?\d{1,3}(\.\d{1,15})?$/.test(text)) return { error: `${label}: введите число` };
-  const n = Number(text);
-  if (n < -max || n > max) return { error: `${label}: от −${max} до ${max}` };
-  return { value: n };
+// Округление координаты до 6 знаков (как на сервере)
+const round6 = (n) => Math.round(n * 1e6) / 1e6;
+
+// Обрезка строки до max символов (кодовых точек) — адрес из OpenStreetMap бывает очень длинным
+const cut = (text, max) => [...text].slice(0, max).join('');
+
+// Выбранное место (результат поиска или обратного геокодирования) -> поля формы.
+// Адрес — «улица, город», а если улицы нет, то полное название места.
+function placeToFields(place) {
+  const country = cut(place.country || '', L.COUNTRY_MAX);
+  const city = cut(place.city || place.country || '', L.CITY_MAX);
+  const address = cut(place.street ? `${place.street}, ${city}` : place.displayName || '', L.ADDRESS_MAX);
+  return {
+    latitude: String(round6(place.lat)),
+    longitude: String(round6(place.lng)),
+    country,
+    city,
+    address,
+  };
 }
 
 // Клиентская валидация: те же правила и числа, что в backend/utils/parkingInput.js.
@@ -55,8 +66,6 @@ function validate(form) {
   };
 
   required('name', 'Название', L.NAME_MAX);
-  required('country', 'Страна', L.COUNTRY_MAX);
-  required('city', 'Город', L.CITY_MAX);
   optional('address', L.ADDRESS_MAX);
   optional('description', L.DESCRIPTION_MAX);
 
@@ -76,14 +85,9 @@ function validate(form) {
     }
   }
 
-  // Координаты необязательны, но задаются только парой
-  const lat = parseCoord(form.latitude, 'Широта', LAT_MAX);
-  const lng = parseCoord(form.longitude, 'Долгота', LNG_MAX);
-  if (lat.error) errors.latitude = lat.error;
-  if (lng.error) errors.longitude = lng.error;
-  if (!lat.error && !lng.error && (lat.value === null) !== (lng.value === null)) {
-    const missing = lat.value === null ? 'latitude' : 'longitude';
-    errors[missing] = 'Координаты задаются парой: заполните и широту, и долготу';
+  // Место обязательно: выбирается поиском или кликом по карте, страна и город заполняются сами
+  if (form.latitude === '' || form.longitude === '' || !form.country.trim() || !form.city.trim()) {
+    errors.place = 'Выберите место стоянки: найдите его через поиск или кликните по карте';
   }
 
   return errors;
@@ -102,8 +106,8 @@ function toPayload(form) {
     hasShower: form.hasShower,
     hasSecurity: form.hasSecurity,
     hasCafe: form.hasCafe,
-    latitude: parseCoord(form.latitude, 'Широта', LAT_MAX).value,
-    longitude: parseCoord(form.longitude, 'Долгота', LNG_MAX).value,
+    latitude: Number(form.latitude),
+    longitude: Number(form.longitude),
   };
 }
 
@@ -139,6 +143,10 @@ export default function ParkingForm({ parking = null, onSaved, onCancel, onDirty
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  // Точка, адрес которой ещё определяется (маркер показывается сразу), и перемещение карты
+  const [pending, setPending] = useState(null);
+  const [focus, setFocus] = useState(null);
+  const { resolve, busy: geocoding, error: geocodeError, clearError } = useReverseGeocode();
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   useEffect(() => {
@@ -179,24 +187,40 @@ export default function ParkingForm({ parking = null, onSaved, onCancel, onDirty
     }
   };
 
-  // Точка на карте: только если обе координаты заполнены и корректны
-  const pickedPoint = useMemo(() => {
-    const lat = parseCoord(form.latitude, 'Широта', LAT_MAX);
-    const lng = parseCoord(form.longitude, 'Долгота', LNG_MAX);
-    if (lat.error || lng.error || lat.value === null || lng.value === null) return null;
-    return { lat: lat.value, lng: lng.value };
-  }, [form.latitude, form.longitude]);
-
-  // Клик по карте заполняет оба поля (карта уже округлила значения до 6 знаков)
-  const handlePick = (lat, lng) => {
-    setForm((prev) => ({ ...prev, latitude: String(lat), longitude: String(lng) }));
-    setErrors((prev) => ({ ...prev, latitude: undefined, longitude: undefined }));
+  // Подставляет выбранное место в форму: координаты, адрес, страна и город (только для чтения)
+  const applyPlace = (place) => {
+    setForm((prev) => ({ ...prev, ...placeToFields(place) }));
+    setErrors((prev) => ({ ...prev, place: undefined }));
+    clearError();
   };
 
-  const handleClearCoords = () => {
-    setForm((prev) => ({ ...prev, latitude: '', longitude: '' }));
-    setErrors((prev) => ({ ...prev, latitude: undefined, longitude: undefined }));
+  // Место выбрано в результатах поиска: карта перемещается к нему
+  const handleSelectPlace = async (place) => {
+    let full = place;
+    // У некоторых результатов (например, у целой страны) нет страны или города — уточняем по координатам
+    if (!place.country) {
+      full = await resolve(place.lat, place.lng);
+      if (!full) return;
+    }
+    applyPlace(full);
+    setFocus((prev) => ({ lat: full.lat, lng: full.lng, zoom: SEARCH_ZOOM, key: (prev ? prev.key : 0) + 1 }));
   };
+
+  // Клик по карте: маркер появляется сразу, адрес определяется в фоне (Nominatim, не чаще раза в секунду).
+  // Если адрес определить не удалось (море, пустыня), прежнее место остаётся, ошибка показывается под картой
+  const handlePick = async (lat, lng) => {
+    setPending({ lat, lng });
+    const place = await resolve(lat, lng);
+    setPending((prev) => (prev && prev.lat === lat && prev.lng === lng ? null : prev));
+    if (place) applyPlace(place);
+  };
+
+  // Маркер выбранной точки: ещё не подтверждённая кликом или сохранённая в форме
+  const pickedPoints = useMemo(() => {
+    if (pending) return [pending];
+    if (form.latitude === '' || form.longitude === '') return [];
+    return [{ lat: Number(form.latitude), lng: Number(form.longitude) }];
+  }, [pending, form.latitude, form.longitude]);
 
   // Текстовое поле с подписью <label> и сообщением об ошибке
   // wide — поле на всю ширину сетки формы
@@ -208,14 +232,44 @@ export default function ParkingForm({ parking = null, onSaved, onCancel, onDirty
     </label>
   );
 
+  // Поле, заполняемое автоматически: пользователь его видит, но не редактирует
+  const readonlyField = (name, label, wide = false) => (
+    <label className={wide ? 'field form-wide' : 'field'}>
+      <span>{label}</span>
+      <input name={name} value={form[name]} readOnly placeholder="Заполнится после выбора места" />
+      {errors[name] && <small className="form-error">{errors[name]}</small>}
+    </label>
+  );
+
   return (
     <form className="form form-grid" onSubmit={handleSubmit} noValidate>
       {textField('name', 'Название', { placeholder: 'Например: Парковая зона у трассы E75' }, true)}
 
-      {textField('country', 'Страна')}
-      {textField('city', 'Город')}
+      <div className="form-wide place-block">
+        <PlaceSearch label="Место стоянки" onSelect={handleSelectPlace} />
+        <MapView pickedPoints={pickedPoints} onPick={handlePick} fitToData={false} focus={focus} markers={NO_MARKERS} />
+        {geocoding && (
+          <small className="field-hint" role="status">
+            Определяем адрес…
+          </small>
+        )}
+        {geocodeError && (
+          <small className="form-error" role="alert">
+            {geocodeError}
+          </small>
+        )}
+        {errors.place && <small className="form-error">{errors.place}</small>}
+        <small className="field-hint">
+          Маркер можно переставить: кликните по карте в другом месте. Адрес, страна, город и координаты
+          заполняются автоматически и вручную не редактируются.
+        </small>
+      </div>
 
-      {textField('address', 'Адрес (необязательно)', {}, true)}
+      {readonlyField('country', 'Страна')}
+      {readonlyField('city', 'Город')}
+      {readonlyField('address', 'Адрес', true)}
+      {readonlyField('latitude', 'Широта')}
+      {readonlyField('longitude', 'Долгота')}
 
       <label className="field form-wide">
         <span>Описание (необязательно)</span>
@@ -236,25 +290,6 @@ export default function ParkingForm({ parking = null, onSaved, onCancel, onDirty
       {textField('capacity', `Мест для фур (${L.CAPACITY_MIN}–${L.CAPACITY_MAX}, необязательно)`, {
         inputMode: 'numeric',
       })}
-
-      {textField('latitude', `Широта (от −${LAT_MAX} до ${LAT_MAX}, необязательно)`, {
-        inputMode: 'decimal',
-        placeholder: '53.9',
-      })}
-      {textField('longitude', `Долгота (от −${LNG_MAX} до ${LNG_MAX}, необязательно)`, {
-        inputMode: 'decimal',
-        placeholder: '27.5667',
-      })}
-
-      <div className="form-wide parking-map-picker">
-        <p className="field-hint">
-          Координаты задаются парой. Кликните по карте, чтобы поставить маркер, или введите значения вручную.
-        </p>
-        <YandexMap markers={NO_MARKERS} pickedPoint={pickedPoint} onPick={handlePick} />
-        <button type="button" className="btn btn-secondary btn-sm" onClick={handleClearCoords}>
-          Сбросить координаты
-        </button>
-      </div>
 
       <div className="parkings-checks form-wide">
         {AMENITIES.map((a) => (

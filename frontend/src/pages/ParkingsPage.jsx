@@ -16,7 +16,7 @@ import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import ParkingForm from '../components/ParkingForm';
 import UserLink from '../components/UserLink';
-import YandexMap from '../components/YandexMap';
+import MapView from '../components/MapView';
 import { AMENITIES, PARKING_LIMITS, formatPrice, isCanceled } from '../utils/parkings';
 import { canManageParkings } from '../utils/permissions';
 import '../styles/parkings.css';
@@ -107,7 +107,7 @@ function ParkingsMapView({ country, flags, refreshKey }) {
         <EmptyState>Стоянок с координатами не найдено</EmptyState>
       ) : (
         <>
-          <YandexMap markers={markers} onMarkerClick={setSelectedId} />
+          <MapView markers={markers} onMarkerClick={setSelectedId} />
           {selected && (
             <div className="card map-parking-card">
               <h3>{selected.name}</h3>

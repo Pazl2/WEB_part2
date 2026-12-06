@@ -95,6 +95,12 @@ export const createRoute = (data) => api.post('/routes', data);
 export const updateRoute = (id, data) => api.put(`/routes/${id}`, data);
 export const deleteRoute = (id) => api.delete(`/routes/${id}`);
 
+// Стоянки вдоль маршрута (только админ). path — [[широта, долгота], …] не длиннее 2000 точек
+// (форма прореживает до 500), radiusKm — от 1 до 50. Ответ: [{ id, name, city, country, latitude,
+// longitude, pricePerNight, distanceToRouteKm, positionKm }] по возрастанию positionKm.
+export const fetchNearbyParkings = (path, radiusKm, config = {}) =>
+  api.post('/routes/nearby-parkings', { path, radiusKm }, config);
+
 export const addComment = (postId, text) =>
   api.post(`/posts/${postId}/comments`, { text });
 export const likeComment = (postId, commentId) =>

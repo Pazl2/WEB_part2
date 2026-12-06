@@ -10,7 +10,7 @@ import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import ParkingForm from '../components/ParkingForm';
 import UserLink from '../components/UserLink';
-import YandexMap from '../components/YandexMap';
+import MapView from '../components/MapView';
 import { AMENITIES, formatPrice } from '../utils/parkings';
 import { canManageParkings } from '../utils/permissions';
 import '../styles/parkings.css';
@@ -163,7 +163,7 @@ function ParkingDetails({ parking, canEdit, deleting, actionError, onEdit, onDel
         {hasCoords && (
           <div>
             <h2 className="map-title">Расположение на карте</h2>
-            <YandexMap
+            <MapView
               markers={[{ id: parking.id, lat: parking.latitude, lng: parking.longitude, title: parking.name }]}
               height={320}
             />

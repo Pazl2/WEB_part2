@@ -11,8 +11,8 @@ import Modal from '../components/Modal';
 import RouteForm from '../components/RouteForm';
 import UserLink from '../components/UserLink';
 import DifficultyBadge from '../components/DifficultyBadge';
-import YandexMap from '../components/YandexMap';
-import { formatDistance, getRouteId } from '../utils/routes';
+import MapView from '../components/MapView';
+import { formatDistance, formatHours, getRouteId } from '../utils/routes';
 import { canManageRoutes } from '../utils/permissions';
 import '../styles/routes.css';
 import '../styles/responsive.css';
@@ -113,13 +113,22 @@ function RouteDetails({ route, canEdit, deleting, actionError, onEdit, onDelete 
   const navigate = useNavigate();
   const parkings = route.parkings || [];
 
-  // Точки для карты: номер маркера — позиция стоянки в списке маршрута (порядок parkingIds),
+  // Стоянки на карте: номер маркера — позиция стоянки в списке маршрута (порядок parkingIds),
   // стоянки без координат пропускаются, но своих номеров соседям не отдают
   const mapMarkers = parkings
     .map((p, i) => ({ p, number: i + 1 }))
     .filter(({ p }) => p.latitude != null && p.longitude != null)
     .map(({ p, number }) => ({ id: p.id, lat: p.latitude, lng: p.longitude, title: p.name, label: number }));
-  const mapLine = mapMarkers.length > 1 ? mapMarkers.map((m) => ({ lat: m.lat, lng: m.lng })) : undefined;
+
+  // Линия: путь, построенный по дорогам (path); если его нет (старый маршрут) — прямая через стоянки
+  const hasPath = Array.isArray(route.path) && route.path.length >= 2;
+  const mapLine = hasPath ? route.path : mapMarkers.length > 1 ? mapMarkers.map((m) => [m.lat, m.lng]) : undefined;
+  // Начало (A) и конец (B) маршрута
+  const ends = [
+    route.fromPoint && { lat: route.fromPoint.lat, lng: route.fromPoint.lng, label: 'A', kind: 'a' },
+    route.toPoint && { lat: route.toPoint.lat, lng: route.toPoint.lng, label: 'B', kind: 'b' },
+  ].filter(Boolean);
+  const showMap = mapMarkers.length > 0 || Boolean(mapLine) || ends.length > 0;
 
   return (
     <>
@@ -140,6 +149,12 @@ function RouteDetails({ route, canEdit, deleting, actionError, onEdit, onDelete 
           <dd>{route.toCity}</dd>
           <dt>Расстояние</dt>
           <dd>{formatDistance(route.distanceKm)}</dd>
+          {route.durationHours != null && (
+            <>
+              <dt>Время в пути</dt>
+              <dd>≈ {formatHours(route.durationHours)} ч</dd>
+            </>
+          )}
           <dt>Сложность</dt>
           <dd>
             <DifficultyBadge difficulty={route.difficulty} />
@@ -183,21 +198,26 @@ function RouteDetails({ route, canEdit, deleting, actionError, onEdit, onDelete 
               ))}
             </ol>
           )}
-
-          {mapMarkers.length > 0 && (
-            <div className="route-map">
-              <p className="route-meta">
-                На карте: {mapMarkers.length} из {parkings.length} стоянок
-                {mapMarkers.length < parkings.length && ' (у остальных нет координат)'}
-              </p>
-              <YandexMap
-                markers={mapMarkers}
-                line={mapLine}
-                onMarkerClick={(parkingId) => navigate(`/parkings/${parkingId}`)}
-              />
-            </div>
-          )}
         </div>
+
+        {showMap && (
+          <div className="route-map">
+            <h2 className="route-subtitle">Маршрут на карте</h2>
+            <p className="route-meta">
+              ≈ {formatDistance(route.distanceKm)}
+              {route.durationHours != null && `, ≈ ${formatHours(route.durationHours)} ч в пути`}
+              {mapMarkers.length < parkings.length && ` · у ${parkings.length - mapMarkers.length} стоянок нет координат`}
+              {!hasPath && ' · линия приблизительная (прямая между стоянками)'}
+            </p>
+            <MapView
+              markers={mapMarkers}
+              line={mapLine}
+              lineDashed={!hasPath}
+              pickedPoints={ends}
+              onMarkerClick={(parkingId) => navigate(`/parkings/${parkingId}`)}
+            />
+          </div>
+        )}
 
         {actionError && <p className="form-error">{actionError}</p>}
 

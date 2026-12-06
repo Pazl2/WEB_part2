@@ -67,9 +67,6 @@ services:
   frontend:
     build:
       context: ./frontend
-      args:
-        # Ключ Яндекс Карт берётся из переменных окружения / файла .env; пусто — карты отключены
-        VITE_YANDEX_MAPS_KEY: ${VITE_YANDEX_MAPS_KEY:-}
     ports:
       - "80:80"
     depends_on:

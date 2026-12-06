@@ -27,3 +27,6 @@ export const getRouteId = (route) => (route.id != null ? route.id : route._id);
 
 // Расстояние: «1 250 км»
 export const formatDistance = (km) => `${Number(km).toLocaleString('ru-RU')} км`;
+
+// Время в пути в часах: «≈ 2,5» (одна цифра после запятой)
+export const formatHours = (hours) => Number(hours).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
