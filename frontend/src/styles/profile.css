@@ -1,0 +1,381 @@
+/* Профили: аватар, карточка профиля, форма редактирования, ссылки на профиль.
+   Переменные (--line, --muted, --amber и др.) и базовые классы (.card, .btn, .field, .badge)
+   берутся из App.css. Структура файла: базовые стили, затем media query до 640px
+   (на телефонах профиль — одна колонка). */
+
+/* ---------- Аватар ---------- */
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #e8eaf0;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-sm {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.avatar-md {
+  width: 48px;
+  height: 48px;
+  font-size: 18px;
+}
+
+.avatar-lg {
+  width: 112px;
+  height: 112px;
+  font-size: 40px;
+}
+
+/* ---------- Ссылки на профиль ---------- */
+
+.user-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.user-link:hover,
+.user-link:focus-visible {
+  color: var(--amber-dark);
+  text-decoration: underline;
+}
+
+/* Аватарка и ник в шапке (ведут на /profile) */
+.header-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 8px 2px 2px;
+  border-radius: 999px;
+  color: inherit;
+  text-decoration: none;
+  transition: background 0.15s;
+}
+
+.header-profile:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Карточка стоянки или маршрута: ссылка на саму запись растянута на всю карточку,
+   а ссылка на автора лежит поверх неё и остаётся нажимаемой отдельно */
+.card-linked {
+  position: relative;
+}
+
+.card-linked:hover,
+.card-linked:focus-within {
+  border-color: var(--amber-dark);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+
+.card-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.card-link:focus-visible {
+  outline: none;
+}
+
+.card-link:focus-visible::after {
+  outline: 2px solid var(--amber-dark);
+  outline-offset: 2px;
+}
+
+.card-linked .user-link {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- Карточка профиля ---------- */
+
+.profile-page {
+  min-width: 0;
+}
+
+.profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.profile-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.profile-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.profile-title h1 {
+  font-size: 28px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.profile-badge-admin {
+  padding: 2px 10px;
+  background: var(--amber);
+  color: var(--asphalt);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.profile-status {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.profile-since {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.profile-muted {
+  color: var(--muted);
+}
+
+.profile-actions {
+  flex-shrink: 0;
+}
+
+.profile-fields {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 10px 16px;
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.profile-fields dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.profile-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Значок кармы: цвет показывает уровень, а звезда (пустая или полная) — наличие лайков,
+   поэтому уровень различим и без цвета */
+.karma {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.karma-none {
+  background: #e8eaf0;
+  color: var(--muted);
+}
+
+.karma-low {
+  background: #fff3d6;
+  color: #7a5200;
+}
+
+.karma-high {
+  background: #dff3e4;
+  color: #145c2a;
+}
+
+.karma-top {
+  background: var(--amber);
+  color: var(--asphalt);
+}
+
+.profile-last-message {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  background: var(--bg);
+  border-left: 3px solid var(--amber);
+  border-radius: 0 8px 8px 0;
+}
+
+.profile-last-message p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.profile-last-message small {
+  color: var(--muted);
+}
+
+/* ---------- Последние посты на публичном профиле ---------- */
+
+.profile-posts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profile-posts h2 {
+  font-size: 20px;
+}
+
+.profile-post-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile-post {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-post h3 {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Форма редактирования профиля (в модальном окне) ---------- */
+
+.profile-avatar-edit {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.profile-avatar-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.profile-avatar-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+
+/* Настоящее поле выбора файла скрыто, а кнопка-подпись выглядит как остальные кнопки */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.file-btn:focus-within {
+  outline: 2px solid var(--amber-dark);
+  outline-offset: 2px;
+}
+
+.file-btn-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- Телефоны: до 640px — профиль в одну колонку ---------- */
+@media (max-width: 640px) {
+  .profile-head {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .profile-title {
+    justify-content: center;
+  }
+
+  .profile-actions,
+  .profile-actions .btn {
+    width: 100%;
+  }
+
+  .profile-fields {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .profile-fields dd {
+    margin-bottom: 10px;
+  }
+
+  .profile-avatar-edit {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .profile-avatar-buttons {
+    justify-content: center;
+  }
+
+  .profile-form-row {
+    grid-template-columns: 1fr;
+  }
+
+  /* Кнопки и ссылки не ниже 44px */
+  .header-profile {
+    min-height: 44px;
+  }
+
+  .file-btn {
+    min-height: 44px;
+  }
+}

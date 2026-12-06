@@ -9,6 +9,7 @@ import StateView from '../components/StateView';
 import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import ParkingForm from '../components/ParkingForm';
+import UserLink from '../components/UserLink';
 import YandexMap from '../components/YandexMap';
 import { AMENITIES, formatPrice } from '../utils/parkings';
 import { canManageParkings } from '../utils/permissions';
@@ -148,7 +149,7 @@ function ParkingDetails({ parking, canEdit, deleting, actionError, onEdit, onDel
           <dt>Описание</dt>
           <dd className="parking-description">{parking.description || 'Описания нет'}</dd>
           <dt>Автор</dt>
-          <dd>{parking.user ? parking.user.username : 'неизвестен'}</dd>
+          <dd>{parking.user ? <UserLink id={parking.user.id}>{parking.user.username}</UserLink> : 'неизвестен'}</dd>
           <dt>Добавлена</dt>
           <dd>{formatDate(parking.createdAt)}</dd>
           {parking.updatedAt !== parking.createdAt && (

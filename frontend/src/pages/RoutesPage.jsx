@@ -12,6 +12,7 @@ import StateView from '../components/StateView';
 import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import RouteForm from '../components/RouteForm';
+import UserLink from '../components/UserLink';
 import DifficultyBadge from '../components/DifficultyBadge';
 import { DIFFICULTIES, formatDistance, getRouteId } from '../utils/routes';
 import { canManageRoutes } from '../utils/permissions';
@@ -166,9 +167,15 @@ export default function RoutesPage() {
           <ul className="route-grid">
             {routes.map((r) => (
               <li key={getRouteId(r)}>
-                <Link to={`/routes/${getRouteId(r)}`} className="card route-card">
+                {/* Карточка — не ссылка целиком: внутри есть ссылка на автора (вложенные ссылки недопустимы),
+                    поэтому ссылка на маршрут «растянута» на всю карточку через .card-link::after */}
+                <div className="card route-card card-linked">
                   <div className="route-card-head">
-                    <h3>{r.title}</h3>
+                    <h3>
+                      <Link to={`/routes/${getRouteId(r)}`} className="card-link">
+                        {r.title}
+                      </Link>
+                    </h3>
                     <DifficultyBadge difficulty={r.difficulty} />
                   </div>
                   <p className="route-cities">
@@ -183,8 +190,10 @@ export default function RoutesPage() {
                     ))}
                   </div>
                   <p className="route-meta">Стоянок: {(r.parkings || []).length}</p>
-                  <small className="route-meta">Автор: {r.user ? r.user.username : r.author || 'неизвестен'}</small>
-                </Link>
+                  <small className="route-meta">
+                    Автор: {r.user ? <UserLink id={r.user.id}>{r.user.username}</UserLink> : r.author || 'неизвестен'}
+                  </small>
+                </div>
               </li>
             ))}
           </ul>

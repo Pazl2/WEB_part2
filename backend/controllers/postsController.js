@@ -18,9 +18,10 @@ function parseIntParam(value, fallback, max) {
   return n <= max ? n : null;
 }
 
-// GET /api/posts?search=&tag=&category=&sort=new|old&page=1&limit=10
+// GET /api/posts?search=&tag=&category=&userId=&sort=new|old&page=1&limit=10
+// userId — только посты этого пользователя (для страницы публичного профиля).
 // Ответ: { items, total, page, limit, totalPages, categoryCounts }.
-// categoryCounts — число постов по категориям при текущих search и tag (без учёта category),
+// categoryCounts — число постов по категориям при текущих search, tag и userId (без учёта category),
 // клиент показывает по ним счётчики. total — число постов с учётом category.
 async function getAllPosts(req, res, next) {
   try {
@@ -39,6 +40,9 @@ async function getAllPosts(req, res, next) {
     if (sort !== 'new' && sort !== 'old') {
       return res.status(400).json({ error: 'Параметр sort: new или old' });
     }
+    // userId — целое положительное число (id пользователя в PostgreSQL)
+    const userId = parseIntParam(req.query.userId, undefined, Number.MAX_SAFE_INTEGER);
+    if (userId === null) return res.status(400).json({ error: 'Некорректный параметр userId' });
     const page = parseIntParam(req.query.page, 1, L.PAGE_MAX);
     const limit = parseIntParam(req.query.limit, L.PAGE_SIZE_DEFAULT, L.PAGE_SIZE_MAX);
     if (page === null) return res.status(400).json({ error: 'Некорректный параметр page' });
@@ -49,6 +53,7 @@ async function getAllPosts(req, res, next) {
     // Фильтр без категории (по нему считаются счётчики) и тот же фильтр с категорией
     const base = {};
     if (tagText) base.tags = tagText;
+    if (userId !== undefined) base.userId = userId;
     if (searchText) {
       const re = new RegExp(escapeRegExp(searchText), 'i');
       base.$or = [{ title: re }, { content: re }, { author: re }];

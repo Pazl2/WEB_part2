@@ -9,6 +9,7 @@ import StateView from '../components/StateView';
 import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import RouteForm from '../components/RouteForm';
+import UserLink from '../components/UserLink';
 import DifficultyBadge from '../components/DifficultyBadge';
 import YandexMap from '../components/YandexMap';
 import { formatDistance, getRouteId } from '../utils/routes';
@@ -154,7 +155,7 @@ function RouteDetails({ route, canEdit, deleting, actionError, onEdit, onDelete 
             </div>
           </dd>
           <dt>Автор</dt>
-          <dd>{route.user ? route.user.username : route.author || 'неизвестен'}</dd>
+          <dd>{route.user ? <UserLink id={route.user.id}>{route.user.username}</UserLink> : route.author || 'неизвестен'}</dd>
           <dt>Добавлен</dt>
           <dd>{formatDate(route.createdAt)}</dd>
           {route.updatedAt && route.updatedAt !== route.createdAt && (

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import useChat, { ROOMS, roomKey, pmKey } from '../hooks/useChat';
+import UserLink from './UserLink';
 
 const STATUS_TEXT = {
   online: 'В сети',
@@ -171,7 +172,9 @@ export default function Chat({ socket, status, user }) {
           ) : (
             <li key={m.id} className={m.userId === user.id ? 'chat-msg chat-msg-own' : 'chat-msg'}>
               <div className="chat-msg-head">
-                <strong>{m.author}</strong>
+                <strong>
+                  <UserLink id={m.userId}>{m.author}</UserLink>
+                </strong>
                 <small>{formatTime(m.createdAt)}</small>
               </div>
               <p>{m.text}</p>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { addComment, likeComment, unlikeComment, deleteComment } from '../api';
+import UserLink from './UserLink';
 
 export default function Comments({ post, token, user, disabled, onUpdate, onFailure }) {
   const [open, setOpen] = useState(false);
@@ -56,7 +57,9 @@ export default function Comments({ post, token, user, disabled, onUpdate, onFail
               {comments.map((c) => (
                 <li key={c.id} className="comment">
                   <div className="comment-head">
-                    <strong>{c.author}</strong>
+                    <strong>
+                      <UserLink id={c.userId}>{c.author}</UserLink>
+                    </strong>
                     <small>{new Date(c.createdAt).toLocaleDateString('ru-RU')}</small>
                   </div>
                   <p className="comment-text">{c.text}</p>

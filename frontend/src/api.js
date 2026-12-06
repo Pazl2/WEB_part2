@@ -12,12 +12,17 @@ api.interceptors.request.use((config) => {
 });
 
 // Ответ: { items, total, page, limit, totalPages, categoryCounts }
-export const fetchPosts = ({ search = '', tag = '', category = '', sort = 'new', page = 1, limit } = {}) =>
+export const fetchPosts = (
+  { search = '', tag = '', category = '', userId = '', sort = 'new', page = 1, limit } = {},
+  config = {}
+) =>
   api.get('/posts', {
+    ...config,
     params: {
       ...(search ? { search } : {}),
       ...(tag ? { tag } : {}),
       ...(category ? { category } : {}),
+      ...(userId !== '' && userId != null ? { userId } : {}),
       sort,
       page,
       ...(limit ? { limit } : {}),
@@ -106,6 +111,14 @@ export const loginUser = (email, password) =>
 export const verifyCode = (email, code) =>
   api.post('/auth/verify-2fa', { email, code });
 export const getMe = () => api.get('/auth/me');
+
+// Профили. Публичный: { id, username, role, avatar, status, age, drivingExperience, karma,
+// lastMessage: { text, createdAt } | null, createdAt }. Свой — то же плюс email и birthDate.
+export const getUserProfile = (id, config = {}) => api.get(`/users/${id}/profile`, config);
+export const getMyProfile = () => api.get('/users/me/profile');
+// data: любые из avatar (data URL), status, birthDate («ГГГГ-ММ-ДД»), drivingExperience;
+// null сбрасывает поле. Ответ — обновлённый личный профиль.
+export const updateMyProfile = (data) => api.put('/users/me/profile', data);
 
 export const getErrorMessage = (err) => {
   if (err.response) {

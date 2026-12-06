@@ -15,6 +15,7 @@ import EmptyState from '../components/EmptyState';
 import Notification from '../components/Notification';
 import Modal from '../components/Modal';
 import ParkingForm from '../components/ParkingForm';
+import UserLink from '../components/UserLink';
 import YandexMap from '../components/YandexMap';
 import { AMENITIES, PARKING_LIMITS, formatPrice, isCanceled } from '../utils/parkings';
 import { canManageParkings } from '../utils/permissions';
@@ -353,8 +354,14 @@ export default function ParkingsPage() {
             <ul className="parking-grid">
               {parkings.map((p) => (
                 <li key={p.id}>
-                  <Link to={`/parkings/${p.id}`} className="card parking-card">
-                    <h3>{p.name}</h3>
+                  {/* Карточка — не ссылка целиком: внутри есть ссылка на автора (вложенные ссылки недопустимы),
+                      поэтому ссылка на стоянку «растянута» на всю карточку через .card-link::after */}
+                  <div className="card parking-card card-linked">
+                    <h3>
+                      <Link to={`/parkings/${p.id}`} className="card-link">
+                        {p.name}
+                      </Link>
+                    </h3>
                     <p className="parking-place">
                       {p.country}, {p.city}
                     </p>
@@ -369,8 +376,10 @@ export default function ParkingsPage() {
                     <p className="parking-meta">
                       Мест для фур: {p.capacity != null ? p.capacity : 'не указано'}
                     </p>
-                    <small className="parking-meta">Автор: {p.user ? p.user.username : 'неизвестен'}</small>
-                  </Link>
+                    <small className="parking-meta">
+                      Автор: {p.user ? <UserLink id={p.user.id}>{p.user.username}</UserLink> : 'неизвестен'}
+                    </small>
+                  </div>
                 </li>
               ))}
             </ul>

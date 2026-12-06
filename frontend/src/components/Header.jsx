@@ -1,5 +1,6 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import Avatar from './Avatar';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Форум', end: true },
@@ -11,7 +12,7 @@ const NAV_ITEMS = [
 const linkClass = ({ isActive }) => (isActive ? 'nav-link nav-link-active' : 'nav-link');
 
 export default function Header() {
-  const { token, user, openAuth, logout } = useAuth();
+  const { token, user, profile, openAuth, logout } = useAuth();
 
   return (
     <header className="header">
@@ -38,7 +39,21 @@ export default function Header() {
         <div className="header-user">
           {token ? (
             <>
-              <span className="user-email">{user ? user.username || '' : ''}</span>
+              {/* Аватарка и ник ведут на страницу «Мой профиль» */}
+              <Link
+                to="/profile"
+                className="header-profile"
+                aria-label={`Мой профиль: ${user ? user.username || '' : ''}`}
+                title="Мой профиль"
+              >
+                <Avatar
+                  src={profile ? profile.avatar : null}
+                  name={user ? user.username : ''}
+                  id={user ? user.id : null}
+                  size="sm"
+                />
+                <span className="user-email">{user ? user.username || '' : ''}</span>
+              </Link>
               {user && user.role === 'admin' && <span className="user-role">админ</span>}
               <button type="button" className="btn btn-outline-light" onClick={logout}>
                 Выйти

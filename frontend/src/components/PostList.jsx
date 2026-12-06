@@ -11,6 +11,7 @@ import Select from './Select';
 import Comments from './Comments';
 import Modal from './Modal';
 import PostForm from './PostForm';
+import UserLink from './UserLink';
 
 const CATEGORIES = ['Общее', 'Границы', 'Стоянки', 'Дороги'];
 const FILTER_OPTIONS = [
@@ -313,7 +314,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
                   )}
                   <div className="post-foot">
                     <small>
-                      {p.author} · {new Date(p.createdAt).toLocaleDateString('ru-RU')}
+                      <UserLink id={p.userId}>{p.author}</UserLink> · {new Date(p.createdAt).toLocaleDateString('ru-RU')}
                     </small>
                     {token && canModify(p) && (
                       <div className="post-buttons">
