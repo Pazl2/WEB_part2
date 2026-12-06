@@ -1,0 +1,229 @@
+/* Раскладка страниц: широкий контейнер (≈1280 px), шапка под его ширину,
+   двухколоночная сетка «сайдбар с фильтрами + список» на страницах «Форум», «Маршруты»,
+   «Стоянки». Переменные (--line, --muted, --amber и др.) берутся из App.css.
+   Структура файла: базовые стили, затем media query до 900px (сайдбар становится
+   сворачиваемой панелью) и до 640px (телефоны). Файл подключается из Layout.jsx после
+   App.css, поэтому правила ниже переопределяют прежние значения ширины. */
+
+:root {
+  /* Горизонтальные поля страницы и шапки одинаковы — края контента и шапки совпадают */
+  --gutter: 16px;
+  /* Высота шапки: от неё отсчитывается позиция sticky-сайдбара */
+  --header-h: 68px;
+  --page-max: 1280px;
+}
+
+@media (min-width: 900px) {
+  :root {
+    --gutter: 24px;
+  }
+}
+
+/* ---------- Контейнер и шапка ---------- */
+
+main.container {
+  max-width: var(--page-max);
+  padding-inline: var(--gutter);
+}
+
+.header .header-inner {
+  max-width: var(--page-max);
+  padding-inline: var(--gutter);
+}
+
+/* Заголовок страницы и кнопка действия справа (Flexbox с переносом на узких экранах) */
+.page-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* Страницы одной записи и 404: читаемая ширина по центру, а не на все 1280 px */
+.page-detail {
+  width: 100%;
+  max-width: 960px;
+  margin-inline: auto;
+}
+
+/* ---------- Двухколоночная сетка ---------- */
+
+.list-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.list-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* Карточки в правой колонке подстраиваются под её ширину: число колонок считается
+   по минимальной ширине карточки (специфичность выше, чем у правил в parkings.css и routes.css) */
+.list-main .parking-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+}
+
+.list-main .route-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+
+/* ---------- Сайдбар с фильтрами ---------- */
+
+/* Липкий сайдбар: остаётся на экране под шапкой, пока прокручивается список */
+.filters {
+  position: sticky;
+  top: calc(var(--header-h) + 16px);
+  min-width: 0;
+}
+
+/* Длинная панель (стоянки) не выше окна и прокручивается сама. Поля такой панели —
+   обычные <select>; у панели форума с выпадающим списком Select прокрутки нет,
+   иначе меню списка обрезалось бы */
+.filters-scroll .filters-body {
+  max-height: calc(100vh - var(--header-h) - 32px);
+  overflow-y: auto;
+  padding: 2px;
+  margin: -2px;
+}
+
+.filters-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.filters-card .btn {
+  align-self: flex-start;
+}
+
+.filters-card .select-trigger {
+  min-height: 40px;
+}
+
+.filters-tag {
+  align-self: flex-start;
+}
+
+/* Группа флажков «Удобства» */
+.filters-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.filters-group legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.filters-group .check {
+  min-height: 32px;
+}
+
+/* Кнопка «Фильтры» нужна только там, где сайдбар сворачивается */
+.filters-toggle {
+  display: none;
+}
+
+.filters-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: var(--asphalt);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.filters-arrow {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+
+.filters-toggle[aria-expanded='true'] .filters-arrow {
+  transform: rotate(180deg);
+}
+
+/* ---------- До 900px: сайдбар — сворачиваемая панель «Фильтры» над списком ---------- */
+@media (max-width: 900px) {
+  .list-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .filters {
+    position: static;
+  }
+
+  .filters-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 16px;
+  }
+
+  /* Название — слева, значок и стрелка — справа */
+  .filters-toggle > span:first-child {
+    margin-right: auto;
+  }
+
+  .filters-body {
+    display: none;
+    margin-top: 8px;
+  }
+
+  .filters-body-open {
+    display: block;
+  }
+
+  .filters-scroll .filters-body {
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    margin: 8px 0 0;
+  }
+
+  .filters-card .btn {
+    min-height: 44px;
+  }
+
+  .filters-group .check {
+    min-height: 44px;
+  }
+}
+
+/* ---------- Телефоны: до 640px ---------- */
+@media (max-width: 640px) {
+  /* Кнопка действия под заголовком на всю ширину */
+  .page-intro > .btn {
+    width: 100%;
+  }
+
+  /* Форум не входит в .module-page, поэтому размеры 44px для него заданы здесь */
+  .forum-page .btn,
+  .forum-page .select-trigger,
+  .forum-page input:not([type='checkbox']) {
+    min-height: 44px;
+  }
+}

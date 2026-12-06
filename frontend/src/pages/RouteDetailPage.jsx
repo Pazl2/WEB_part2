@@ -1,72 +1,48 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchRoute, deleteRoute, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
-import Spinner from '../components/Spinner';
-import ErrorBox from '../components/ErrorBox';
-import EmptyState from '../components/EmptyState';
+import useAsyncData from '../hooks/useAsyncData';
+import useDocumentTitle from '../hooks/useDocumentTitle';
+import useNotice from '../hooks/useNotice';
+import StateView from '../components/StateView';
+import Notification from '../components/Notification';
+import Modal from '../components/Modal';
+import RouteForm from '../components/RouteForm';
 import DifficultyBadge from '../components/DifficultyBadge';
 import YandexMap from '../components/YandexMap';
-import { isCanceled } from '../utils/parkings';
-import { canModifyRoute, formatDistance, getRouteId } from '../utils/routes';
+import { formatDistance, getRouteId } from '../utils/routes';
+import { canManageRoutes } from '../utils/permissions';
 import '../styles/routes.css';
 import '../styles/responsive.css';
 
 const formatDate = (value) => new Date(value).toLocaleString('ru-RU');
 
+// Идентификатор маршрута — ObjectId MongoDB (24 hex-символа, так же проверяет сервер);
+// адреса вроде /routes/new сразу показываются как «не найдено», без запроса к серверу
+const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
+
 // Страница одного маршрута: описание, параметры, стоянки маршрута;
-// «Редактировать» и «Удалить» — только автору и админу
+// «Редактировать» (окно с формой) и «Удалить» — только админу
 export default function RouteDetailPage() {
   const { id } = useParams();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const idValid = isValidId(id);
 
-  const [route, setRoute] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-  const [error, setError] = useState(null);
-  const [retry, setRetry] = useState(0);
+  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const { notice, notify, closeNotice } = useNotice();
 
-  const load = useCallback(
-    async (signal, isActual) => {
-      setLoading(true);
-      setError(null);
-      setNotFound(false);
-      setActionError(null);
-      try {
-        const res = await fetchRoute(id, { signal });
-        if (!isActual()) return;
-        setRoute(res.data);
-      } catch (err) {
-        if (isCanceled(err) || !isActual()) return;
-        setRoute(null);
-        // 401 — токен недействителен, выходим из аккаунта
-        if (err.response && err.response.status === 401) logout();
-        if (err.response && err.response.status === 404) setNotFound(true);
-        else setError(getErrorMessage(err));
-      } finally {
-        if (isActual()) setLoading(false);
-      }
-    },
-    [id, logout]
+  const { data, loading, error, notFound, reload, refresh } = useAsyncData(
+    (signal) => fetchRoute(id, { signal }).then((res) => res.data),
+    id,
+    { enabled: idValid }
   );
+  const route = data;
 
-  // При смене id старый запрос отменяется, устаревший ответ не применяется
-  useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
-    load(controller.signal, () => !cancelled);
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [load, retry]);
-
-  useEffect(() => {
-    document.title = route ? `${route.title} — Маршруты — EuroTruck` : 'Маршрут — EuroTruck';
-  }, [route]);
+  useDocumentTitle(route && !loading && !notFound ? `${route.title} — Маршруты` : 'Маршрут');
 
   const handleDelete = async () => {
     if (!window.confirm(`Удалить маршрут «${route.title}»? Действие нельзя отменить.`)) return;
@@ -74,7 +50,7 @@ export default function RouteDetailPage() {
     setActionError(null);
     try {
       await deleteRoute(getRouteId(route));
-      navigate('/routes');
+      navigate('/routes', { state: { notice: { type: 'success', text: `Маршрут «${route.title}» удалён` } } });
     } catch (err) {
       // 401 — выходим из аккаунта; 403 — сессия в порядке, только сообщаем об ошибке
       if (err.response && err.response.status === 401) logout();
@@ -83,41 +59,57 @@ export default function RouteDetailPage() {
     }
   };
 
-  const backLink = (
-    <div>
-      <Link to="/routes" className="btn btn-secondary btn-sm">
-        ← К списку маршрутов
-      </Link>
-    </div>
+  // Маршрут сохранён: окно закрывается, данные страницы обновляются, показывается уведомление
+  const handleSaved = () => {
+    setEditing(false);
+    notify('Изменения сохранены', 'success');
+    refresh();
+  };
+
+  const failed = !loading && !notFound && idValid && (error || !route);
+
+  return (
+    <section className="page module-page page-detail">
+      <Notification notice={notice} onClose={closeNotice} />
+
+      <StateView
+        loading={loading}
+        notFound={!idValid || notFound}
+        notFoundText="Маршрут не найден"
+        error={failed ? error || 'Не удалось загрузить маршрут' : null}
+        onRetry={reload}
+      >
+        {route && (
+          <RouteDetails
+            route={route}
+            canEdit={canManageRoutes(user)}
+            deleting={deleting}
+            actionError={actionError}
+            onEdit={() => setEditing(true)}
+            onDelete={handleDelete}
+          />
+        )}
+      </StateView>
+
+      <div>
+        <Link to="/routes" className="btn btn-secondary btn-sm">
+          ← К списку маршрутов
+        </Link>
+      </div>
+
+      {editing && route && (
+        <Modal title="Редактирование маршрута" size="lg" onClose={() => setEditing(false)}>
+          {({ requestClose, setDirty }) => (
+            <RouteForm route={route} onSaved={handleSaved} onCancel={requestClose} onDirtyChange={setDirty} />
+          )}
+        </Modal>
+      )}
+    </section>
   );
+}
 
-  if (loading) {
-    return (
-      <section className="page module-page">
-        <Spinner />
-      </section>
-    );
-  }
-
-  if (notFound) {
-    return (
-      <section className="page module-page">
-        <EmptyState>Маршрут не найден</EmptyState>
-        {backLink}
-      </section>
-    );
-  }
-
-  if (error || !route) {
-    return (
-      <section className="page module-page">
-        <ErrorBox message={error || 'Не удалось загрузить маршрут'} onRetry={() => setRetry((n) => n + 1)} />
-        {backLink}
-      </section>
-    );
-  }
-
-  const canEdit = canModifyRoute(user, route);
+function RouteDetails({ route, canEdit, deleting, actionError, onEdit, onDelete }) {
+  const navigate = useNavigate();
   const parkings = route.parkings || [];
 
   // Точки для карты: номер маркера — позиция стоянки в списке маршрута (порядок parkingIds),
@@ -129,7 +121,7 @@ export default function RouteDetailPage() {
   const mapLine = mapMarkers.length > 1 ? mapMarkers.map((m) => ({ lat: m.lat, lng: m.lng })) : undefined;
 
   return (
-    <section className="page module-page">
+    <>
       <div className="intro">
         <h1>{route.title}</h1>
         <p>
@@ -210,17 +202,15 @@ export default function RouteDetailPage() {
 
         {canEdit && (
           <div className="form-actions">
-            <Link to={`/routes/${getRouteId(route)}/edit`} className="btn btn-secondary">
+            <button type="button" className="btn btn-secondary" onClick={onEdit}>
               Редактировать
-            </Link>
-            <button type="button" className="btn btn-danger-outline" disabled={deleting} onClick={handleDelete}>
+            </button>
+            <button type="button" className="btn btn-danger-outline" disabled={deleting} onClick={onDelete}>
               {deleting ? 'Удаление...' : 'Удалить'}
             </button>
           </div>
         )}
       </div>
-
-      {backLink}
-    </section>
+    </>
   );
 }

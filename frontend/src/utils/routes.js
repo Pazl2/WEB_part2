@@ -27,9 +27,3 @@ export const getRouteId = (route) => (route.id != null ? route.id : route._id);
 
 // Расстояние: «1 250 км»
 export const formatDistance = (km) => `${Number(km).toLocaleString('ru-RU')} км`;
-
-// Редактировать и удалять может автор маршрута или админ (сервер проверяет то же самое)
-export const canModifyRoute = (user, route) =>
-  Boolean(user) &&
-  Boolean(route) &&
-  (user.role === 'admin' || (route.userId != null && route.userId === user.id));

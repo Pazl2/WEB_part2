@@ -23,12 +23,6 @@ export const AMENITIES = [
 export const formatPrice = (price) =>
   Number(price) === 0 ? 'Бесплатно' : `${Number(price).toLocaleString('ru-RU')} € / ночь`;
 
-// Редактировать и удалять может владелец стоянки или админ (сервер проверяет то же самое)
-export const canModifyParking = (user, parking) =>
-  Boolean(user) &&
-  Boolean(parking) &&
-  (user.role === 'admin' || (parking.userId != null && parking.userId === user.id));
-
 // Запрос отменён через AbortController — это не ошибка
 export const isCanceled = (err) =>
   Boolean(err) && (err.code === 'ERR_CANCELED' || err.name === 'CanceledError' || err.name === 'AbortError');

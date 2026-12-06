@@ -1,15 +1,13 @@
-import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import useDocumentTitle from '../hooks/useDocumentTitle';
 
 // Страница 404: любой адрес, которого нет в списке маршрутов
+// (в том числе удалённые /parkings/new, /routes/:id/edit и подобные)
 export default function NotFoundPage() {
-  // Заголовок вкладки в едином формате «Раздел — EuroTruck»
-  useEffect(() => {
-    document.title = 'Страница не найдена — EuroTruck';
-  }, []);
+  useDocumentTitle('Страница не найдена');
 
   return (
-    <section className="page">
+    <section className="page page-detail">
       <div className="intro">
         <h1>404 — страница не найдена</h1>
         <p>Такого адреса нет или страница была перемещена</p>

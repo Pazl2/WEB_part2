@@ -1,69 +1,46 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchParking, deleteParking, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
-import Spinner from '../components/Spinner';
-import ErrorBox from '../components/ErrorBox';
-import EmptyState from '../components/EmptyState';
+import useAsyncData from '../hooks/useAsyncData';
+import useDocumentTitle from '../hooks/useDocumentTitle';
+import useNotice from '../hooks/useNotice';
+import StateView from '../components/StateView';
+import Notification from '../components/Notification';
+import Modal from '../components/Modal';
+import ParkingForm from '../components/ParkingForm';
 import YandexMap from '../components/YandexMap';
-import { AMENITIES, canModifyParking, formatPrice, isCanceled } from '../utils/parkings';
+import { AMENITIES, formatPrice } from '../utils/parkings';
+import { canManageParkings } from '../utils/permissions';
 import '../styles/parkings.css';
 import '../styles/responsive.css';
 
 const formatDate = (value) => new Date(value).toLocaleString('ru-RU');
 
-// Страница одной стоянки: все поля, кнопки «Редактировать» / «Удалить» для владельца и админа
+// Идентификатор стоянки — целое число (так же проверяет сервер); адреса вроде /parkings/new
+// сразу показываются как «не найдено», без запроса к серверу
+const isValidId = (id) => /^\d+$/.test(id);
+
+// Страница одной стоянки: все поля; «Редактировать» (окно с формой) и «Удалить» — только админу
 export default function ParkingDetailPage() {
   const { id } = useParams();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const idValid = isValidId(id);
 
-  const [parking, setParking] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-  const [error, setError] = useState(null);
-  const [retry, setRetry] = useState(0);
+  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const { notice, notify, closeNotice } = useNotice();
 
-  const load = useCallback(
-    async (signal, isActual) => {
-      setLoading(true);
-      setError(null);
-      setNotFound(false);
-      setActionError(null);
-      try {
-        const res = await fetchParking(id, { signal });
-        if (!isActual()) return;
-        setParking(res.data);
-      } catch (err) {
-        if (isCanceled(err) || !isActual()) return;
-        setParking(null);
-        // 401 — токен недействителен, выходим из аккаунта
-        if (err.response && err.response.status === 401) logout();
-        if (err.response && err.response.status === 404) setNotFound(true);
-        else setError(getErrorMessage(err));
-      } finally {
-        if (isActual()) setLoading(false);
-      }
-    },
-    [id, logout]
+  const { data, loading, error, notFound, reload, refresh } = useAsyncData(
+    (signal) => fetchParking(id, { signal }).then((res) => res.data),
+    id,
+    { enabled: idValid }
   );
+  const parking = data;
 
-  // При смене id старый запрос отменяется, устаревший ответ не применяется
-  useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
-    load(controller.signal, () => !cancelled);
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [load, retry]);
-
-  useEffect(() => {
-    document.title = parking ? `${parking.name} — Стоянки — EuroTruck` : 'Стоянка — EuroTruck';
-  }, [parking]);
+  useDocumentTitle(parking && !loading && !notFound ? `${parking.name} — Стоянки` : 'Стоянка');
 
   const handleDelete = async () => {
     if (!window.confirm(`Удалить стоянку «${parking.name}»? Действие нельзя отменить.`)) return;
@@ -71,13 +48,20 @@ export default function ParkingDetailPage() {
     setActionError(null);
     try {
       await deleteParking(parking.id);
-      navigate('/parkings');
+      navigate('/parkings', { state: { notice: { type: 'success', text: `Стоянка «${parking.name}» удалена` } } });
     } catch (err) {
       // 401 — выходим из аккаунта; 403 — сессия в порядке, только сообщаем об ошибке
       if (err.response && err.response.status === 401) logout();
       setActionError(getErrorMessage(err));
       setDeleting(false);
     }
+  };
+
+  // Стоянка сохранена: окно закрывается, данные страницы обновляются, показывается уведомление
+  const handleSaved = () => {
+    setEditing(false);
+    notify('Изменения сохранены', 'success');
+    refresh();
   };
 
   const backLink = (
@@ -88,38 +72,50 @@ export default function ParkingDetailPage() {
     </div>
   );
 
-  if (loading) {
-    return (
-      <section className="page module-page">
-        <Spinner />
-      </section>
-    );
-  }
+  const failed = !loading && !notFound && idValid && (error || !parking);
 
-  if (notFound) {
-    return (
-      <section className="page module-page">
-        <EmptyState>Стоянка не найдена</EmptyState>
-        {backLink}
-      </section>
-    );
-  }
+  return (
+    <section className="page module-page page-detail">
+      <Notification notice={notice} onClose={closeNotice} />
 
-  if (error || !parking) {
-    return (
-      <section className="page module-page">
-        <ErrorBox message={error || 'Не удалось загрузить стоянку'} onRetry={() => setRetry((n) => n + 1)} />
-        {backLink}
-      </section>
-    );
-  }
+      <StateView
+        loading={loading}
+        notFound={!idValid || notFound}
+        notFoundText="Стоянка не найдена"
+        error={failed ? error || 'Не удалось загрузить стоянку' : null}
+        onRetry={reload}
+      >
+        {parking && (
+          <ParkingDetails
+            parking={parking}
+            canEdit={canManageParkings(user)}
+            deleting={deleting}
+            actionError={actionError}
+            onEdit={() => setEditing(true)}
+            onDelete={handleDelete}
+          />
+        )}
+      </StateView>
 
-  const canEdit = canModifyParking(user, parking);
+      {backLink}
+
+      {editing && parking && (
+        <Modal title="Редактирование стоянки" size="lg" onClose={() => setEditing(false)}>
+          {({ requestClose, setDirty }) => (
+            <ParkingForm parking={parking} onSaved={handleSaved} onCancel={requestClose} onDirtyChange={setDirty} />
+          )}
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+function ParkingDetails({ parking, canEdit, deleting, actionError, onEdit, onDelete }) {
   // Мини-карта показывается только у стоянок с заданными координатами
   const hasCoords = parking.latitude != null && parking.longitude != null;
 
   return (
-    <section className="page module-page">
+    <>
       <div className="intro">
         <h1>{parking.name}</h1>
         <p>
@@ -177,22 +173,15 @@ export default function ParkingDetailPage() {
 
         {canEdit && (
           <div className="form-actions">
-            <Link to={`/parkings/${parking.id}/edit`} className="btn btn-secondary">
+            <button type="button" className="btn btn-secondary" onClick={onEdit}>
               Редактировать
-            </Link>
-            <button
-              type="button"
-              className="btn btn-danger-outline"
-              disabled={deleting}
-              onClick={handleDelete}
-            >
+            </button>
+            <button type="button" className="btn btn-danger-outline" disabled={deleting} onClick={onDelete}>
               {deleting ? 'Удаление...' : 'Удалить'}
             </button>
           </div>
         )}
       </div>
-
-      {backLink}
-    </section>
+    </>
   );
 }

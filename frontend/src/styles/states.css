@@ -1,0 +1,30 @@
+/* Единый вид состояний «загрузка», «ошибка», «пусто» на всех страницах
+   (компоненты Spinner, ErrorBox, EmptyState; показывает их StateView).
+   Раньше часть правил действовала только внутри .module-page — теперь они общие,
+   в том числе для форума. Цвета и переменные — из App.css. */
+
+.spinner-box {
+  justify-content: center;
+  min-height: 160px;
+  margin: 0;
+  padding: 32px 0;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px 16px;
+}
+
+.error-box p {
+  overflow-wrap: anywhere;
+}
+
+/* Если пользователь просит меньше движения, спиннер вращается медленнее */
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}

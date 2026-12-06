@@ -1,13 +1,23 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { fetchParkings, fetchParkingsMap, getErrorMessage } from '../api';
 import { useAuth } from '../context/useAuth';
-import useDebounce from '../hooks/useDebounce';
+import useAsyncData from '../hooks/useAsyncData';
+import useDocumentTitle from '../hooks/useDocumentTitle';
+import useNotice from '../hooks/useNotice';
+import useUrlParams from '../hooks/useUrlParams';
+import useSyncedInput from '../hooks/useSyncedInput';
+import ListLayout from '../components/ListLayout';
+import StateView from '../components/StateView';
 import Spinner from '../components/Spinner';
 import ErrorBox from '../components/ErrorBox';
 import EmptyState from '../components/EmptyState';
+import Notification from '../components/Notification';
+import Modal from '../components/Modal';
+import ParkingForm from '../components/ParkingForm';
 import YandexMap from '../components/YandexMap';
 import { AMENITIES, PARKING_LIMITS, formatPrice, isCanceled } from '../utils/parkings';
+import { canManageParkings } from '../utils/permissions';
 import '../styles/parkings.css';
 import '../styles/responsive.css';
 import '../styles/map.css';
@@ -19,9 +29,21 @@ const SORT_OPTIONS = [
   { value: 'price_desc', label: 'Сначала дороже' },
 ];
 const PAGE_SIZE = 9;
-const EMPTY_META = { total: 0, totalPages: 1, countries: [] };
 // Максимум маркеров, который отдаёт GET /api/parkings/map (backend/config/limits.js)
 const MAP_LIMIT = 500;
+
+// Фильтры, режим и номер страницы хранятся в адресной строке
+const URL_DEFAULTS = {
+  search: '',
+  country: '',
+  maxPrice: '',
+  sort: 'new',
+  hasShower: false,
+  hasSecurity: false,
+  hasCafe: false,
+  view: 'list',
+  page: 1,
+};
 
 // Макс. цена: пустая строка — фильтр выключен; допустимо число с точкой/запятой (до 2 знаков)
 const normalizePrice = (value) => value.trim().replace(',', '.');
@@ -30,14 +52,14 @@ const isPriceValid = (value) =>
 
 // Режим «Карта»: маркеры из GET /api/parkings/map с учётом страны и удобств;
 // по клику на маркер под картой появляется краткая карточка стоянки
-function ParkingsMapView({ country, flags }) {
+function ParkingsMapView({ country, flags, refreshKey }) {
   // Результат последнего завершённого запроса; key — для какого набора фильтров он получен.
   // Пока key не совпал с текущим requestKey, идёт загрузка, а прежние маркеры остаются на карте
   const [result, setResult] = useState({ key: null, items: null, error: null });
   const [retry, setRetry] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
 
-  const requestKey = JSON.stringify([country, flags, retry]);
+  const requestKey = JSON.stringify([country, flags, retry, refreshKey]);
 
   // Защита от гонки: при новом запросе старый отменяется, устаревший ответ не применяется
   useEffect(() => {
@@ -106,220 +128,228 @@ function ParkingsMapView({ country, flags }) {
 }
 
 export default function ParkingsPage() {
-  const { token, logout, openAuth } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = canManageParkings(user);
+  useDocumentTitle('Стоянки');
 
-  const [parkings, setParkings] = useState([]);
-  const [meta, setMeta] = useState(EMPTY_META);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [retry, setRetry] = useState(0);
+  const [params, updateParams] = useUrlParams(URL_DEFAULTS);
+  const { search, country, page } = params;
+  // Значения из адреса проверяем: неизвестная сортировка, режим или цена заменяются на обычные
+  const sort = SORT_OPTIONS.some((o) => o.value === params.sort) ? params.sort : 'new';
+  const view = params.view === 'map' ? 'map' : 'list';
+  const maxPrice = isPriceValid(params.maxPrice) ? params.maxPrice : '';
+  const flags = useMemo(
+    () => ({ hasShower: params.hasShower, hasSecurity: params.hasSecurity, hasCafe: params.hasCafe }),
+    [params.hasShower, params.hasSecurity, params.hasCafe]
+  );
 
-  const [search, setSearch] = useState('');
-  const [country, setCountry] = useState('');
-  const [flags, setFlags] = useState({ hasShower: false, hasSecurity: false, hasCafe: false });
-  const [maxPriceInput, setMaxPriceInput] = useState('');
-  const [sort, setSort] = useState('new');
-  const [pageState, setPageState] = useState({ key: '', page: 1 });
-  const [view, setView] = useState('list'); // 'list' | 'map'
+  const [formOpen, setFormOpen] = useState(false);
+  const [mapRefresh, setMapRefresh] = useState(0);
+  const { notice, notify, closeNotice } = useNotice();
 
-  const debouncedSearch = useDebounce(search, 500);
-  const debouncedPrice = useDebounce(normalizePrice(maxPriceInput), 500);
-  const priceValid = isPriceValid(normalizePrice(maxPriceInput));
-  // В запрос уходит только корректное значение цены
-  const maxPrice = isPriceValid(debouncedPrice) ? debouncedPrice : '';
-
-  // Номер страницы привязан к набору фильтров: при смене любого из них
-  // страница сама становится первой (как в PostList)
-  const filtersKey = JSON.stringify([debouncedSearch, country, flags, maxPrice, sort]);
-  const page = pageState.key === filtersKey ? pageState.page : 1;
-  const goToPage = (next) => setPageState({ key: filtersKey, page: next });
+  const [searchInput, onSearchChange] = useSyncedInput(
+    search,
+    useCallback((value) => updateParams({ search: value.trim() }), [updateParams])
+  );
+  const [priceInput, onPriceChange] = useSyncedInput(
+    maxPrice,
+    useCallback(
+      (raw) => {
+        // В адрес попадает только корректное значение цены
+        const value = normalizePrice(raw);
+        if (isPriceValid(value)) updateParams({ maxPrice: value });
+      },
+      [updateParams]
+    )
+  );
+  const priceValid = isPriceValid(normalizePrice(priceInput));
 
   const query = useMemo(
-    () => ({
-      search: debouncedSearch,
-      country,
-      ...flags,
-      maxPrice,
-      sort,
-      page,
-      limit: PAGE_SIZE,
-    }),
-    [debouncedSearch, country, flags, maxPrice, sort, page]
+    () => ({ search, country, ...flags, maxPrice, sort, page, limit: PAGE_SIZE }),
+    [search, country, flags, maxPrice, sort, page]
   );
 
-  // Загрузка списка. Защита от гонки: при новом запросе старый отменяется (AbortController),
-  // а флаг актуальности (isActual) не даёт применить устаревший ответ
-  const load = useCallback(
-    async (params, signal, isActual) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetchParkings(params, { signal });
-        if (!isActual()) return;
-        const { items, total, totalPages, countries } = res.data;
-        setParkings(items);
-        setMeta({ total, totalPages, countries: countries || [] });
-      } catch (err) {
-        if (isCanceled(err) || !isActual()) return;
-        // 401 — токен недействителен, выходим из аккаунта
-        if (err.response && err.response.status === 401) logout();
-        setError(getErrorMessage(err));
-      } finally {
-        if (isActual()) setLoading(false);
-      }
-    },
-    [logout]
+  const { data, loading, error, reload, refresh } = useAsyncData(
+    (signal) => fetchParkings(query, { signal }).then((res) => res.data),
+    query
   );
+  const parkings = data ? data.items : [];
+  const total = data ? data.total : 0;
+  const totalPages = data ? data.totalPages : 1;
+  const countries = data && data.countries ? data.countries : [];
 
+  // Страница из адреса больше, чем есть на самом деле (старая ссылка, удалённые стоянки)
   useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
-    load(query, controller.signal, () => !cancelled);
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [query, load, retry]);
-
-  useEffect(() => {
-    document.title = 'Стоянки — EuroTruck';
-  }, []);
-
-  const toggleFlag = (key) => setFlags((prev) => ({ ...prev, [key]: !prev[key] }));
-
-  // Гость вместо перехода получает окно входа
-  const handleAdd = () => {
-    if (!token) {
-      openAuth();
-      return;
+    if (!loading && !error && data && data.totalPages >= 1 && page > data.totalPages) {
+      updateParams({ page: data.totalPages });
     }
-    navigate('/parkings/new');
+  }, [loading, error, data, page, updateParams]);
+
+  const handleSaved = () => {
+    setFormOpen(false);
+    notify('Стоянка добавлена', 'success');
+    refresh();
+    setMapRefresh((n) => n + 1);
   };
 
   // Если выбранной страны уже нет в списке (все её стоянки удалены), оставляем её в выпадающем списке
-  const countryOptions =
-    country && !meta.countries.includes(country) ? [country, ...meta.countries] : meta.countries;
+  const countryOptions = country && !countries.includes(country) ? [country, ...countries] : countries;
+
+  const activeFilters = [
+    search,
+    country,
+    maxPrice,
+    sort !== 'new',
+    flags.hasShower,
+    flags.hasSecurity,
+    flags.hasCafe,
+  ].filter(Boolean).length;
+  const resetFilters = () =>
+    updateParams({
+      search: '',
+      country: '',
+      maxPrice: '',
+      sort: 'new',
+      hasShower: false,
+      hasSecurity: false,
+      hasCafe: false,
+    });
+
+  const filters = (
+    <>
+      <label className="field">
+        <span>Поиск</span>
+        <input
+          type="search"
+          disabled={view === 'map'}
+          value={searchInput}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder="Название, город, адрес, описание"
+        />
+      </label>
+
+      <label className="field">
+        <span>Страна</span>
+        <select
+          className="parkings-select"
+          value={country}
+          onChange={(e) => updateParams({ country: e.target.value })}
+        >
+          <option value="">Все страны</option>
+          {countryOptions.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="field">
+        <span>Макс. цена за ночь, €</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          disabled={view === 'map'}
+          value={priceInput}
+          onChange={(e) => onPriceChange(e.target.value)}
+          placeholder="Без ограничения"
+          aria-invalid={!priceValid}
+        />
+        {!priceValid && (
+          <small className="form-error">
+            Число от 0 до {PARKING_LIMITS.PRICE_MAX}, не больше двух знаков после запятой
+          </small>
+        )}
+      </label>
+
+      <label className="field">
+        <span>Сортировка</span>
+        <select
+          className="parkings-select"
+          disabled={view === 'map'}
+          value={sort}
+          onChange={(e) => updateParams({ sort: e.target.value })}
+        >
+          {SORT_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <fieldset className="filters-group">
+        <legend>Удобства</legend>
+        {AMENITIES.map((a) => (
+          <label key={a.key} className="check">
+            <input
+              type="checkbox"
+              checked={flags[a.key]}
+              onChange={() => updateParams({ [a.key]: !flags[a.key] })}
+            />
+            <span>{a.label}</span>
+          </label>
+        ))}
+      </fieldset>
+
+      {view === 'map' && (
+        <small className="field-hint">
+          На карте работают фильтры страны и удобств; поиск, цена и сортировка действуют в режиме списка
+        </small>
+      )}
+    </>
+  );
 
   return (
     <section className="page module-page">
-      <div className="intro parkings-intro">
+      <Notification notice={notice} onClose={closeNotice} />
+
+      <div className="intro page-intro">
         <div>
           <h1>Стоянки</h1>
           <p>Места для ночёвки и отдыха в рейсе</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={handleAdd}>
-          Добавить стоянку
-        </button>
-      </div>
-
-      <div className="view-toggle" role="group" aria-label="Режим отображения">
-        <button
-          type="button"
-          className={view === 'list' ? 'view-toggle-btn active' : 'view-toggle-btn'}
-          aria-pressed={view === 'list'}
-          onClick={() => setView('list')}
-        >
-          Список
-        </button>
-        <button
-          type="button"
-          className={view === 'map' ? 'view-toggle-btn active' : 'view-toggle-btn'}
-          aria-pressed={view === 'map'}
-          onClick={() => setView('map')}
-        >
-          Карта
-        </button>
-      </div>
-
-      <div className="card parkings-filters">
-        <label className="field parkings-filter-wide">
-          <span>Поиск</span>
-          <input
-            type="search"
-            disabled={view === 'map'}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Название, город, адрес, описание"
-          />
-        </label>
-
-        <label className="field">
-          <span>Страна</span>
-          <select className="parkings-select" value={country} onChange={(e) => setCountry(e.target.value)}>
-            <option value="">Все страны</option>
-            {countryOptions.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="field">
-          <span>Макс. цена за ночь, €</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            disabled={view === 'map'}
-            value={maxPriceInput}
-            onChange={(e) => setMaxPriceInput(e.target.value)}
-            placeholder="Без ограничения"
-          />
-          {!priceValid && (
-            <small className="form-error">
-              Число от 0 до {PARKING_LIMITS.PRICE_MAX}, не больше двух знаков после запятой
-            </small>
-          )}
-        </label>
-
-        <label className="field">
-          <span>Сортировка</span>
-          <select
-            className="parkings-select"
-            disabled={view === 'map'}
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-          >
-            {SORT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="parkings-checks parkings-filter-wide">
-          {AMENITIES.map((a) => (
-            <label key={a.key} className="check">
-              <input type="checkbox" checked={flags[a.key]} onChange={() => toggleFlag(a.key)} />
-              <span>{a.label}</span>
-            </label>
-          ))}
-        </div>
-
-        {view === 'map' && (
-          <small className="field-hint parkings-filter-wide">
-            На карте работают фильтры страны и удобств; поиск, цена и сортировка действуют в режиме списка
-          </small>
+        {isAdmin && (
+          <button type="button" className="btn btn-primary" onClick={() => setFormOpen(true)}>
+            Добавить стоянку
+          </button>
         )}
       </div>
 
-      {view === 'map' ? (
-        <ParkingsMapView country={country} flags={flags} />
-      ) : loading ? (
-        <Spinner />
-      ) : error ? (
-        <ErrorBox message={error} onRetry={() => setRetry((n) => n + 1)} />
-      ) : (
-        <>
-          <div className="stats" aria-live="polite">
-            <span className="chip chip-strong">Найдено: {meta.total}</span>
-          </div>
+      <ListLayout filters={filters} activeCount={activeFilters} onReset={resetFilters} scrollable>
+        <div className="view-toggle" role="group" aria-label="Режим отображения">
+          <button
+            type="button"
+            className={view === 'list' ? 'view-toggle-btn active' : 'view-toggle-btn'}
+            aria-pressed={view === 'list'}
+            onClick={() => updateParams({ view: 'list' })}
+          >
+            Список
+          </button>
+          <button
+            type="button"
+            className={view === 'map' ? 'view-toggle-btn active' : 'view-toggle-btn'}
+            aria-pressed={view === 'map'}
+            onClick={() => updateParams({ view: 'map' }, { replace: false })}
+          >
+            Карта
+          </button>
+        </div>
 
-          {parkings.length === 0 ? (
-            <EmptyState>Стоянок не найдено</EmptyState>
-          ) : (
+        {view === 'map' ? (
+          <ParkingsMapView country={country} flags={flags} refreshKey={mapRefresh} />
+        ) : (
+          <StateView
+            loading={loading}
+            error={error}
+            onRetry={reload}
+            isEmpty={parkings.length === 0}
+            emptyText="Стоянок не найдено"
+          >
+            <div className="stats" aria-live="polite">
+              <span className="chip chip-strong">Найдено: {total}</span>
+            </div>
+
             <ul className="parking-grid">
               {parkings.map((p) => (
                 <li key={p.id}>
@@ -344,32 +374,40 @@ export default function ParkingsPage() {
                 </li>
               ))}
             </ul>
-          )}
 
-          {meta.totalPages > 1 && (
-            <div className="pager" role="navigation" aria-label="Страницы списка">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={page <= 1}
-                onClick={() => goToPage(page - 1)}
-              >
-                ← Назад
-              </button>
-              <span className="pager-info">
-                Страница {page} из {meta.totalPages}
-              </span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={page >= meta.totalPages}
-                onClick={() => goToPage(page + 1)}
-              >
-                Вперёд →
-              </button>
-            </div>
+            {totalPages > 1 && (
+              <div className="pager" role="navigation" aria-label="Страницы списка">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={page <= 1}
+                  onClick={() => updateParams({ page: page - 1 }, { replace: false })}
+                >
+                  ← Назад
+                </button>
+                <span className="pager-info">
+                  Страница {page} из {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={page >= totalPages}
+                  onClick={() => updateParams({ page: page + 1 }, { replace: false })}
+                >
+                  Вперёд →
+                </button>
+              </div>
+            )}
+          </StateView>
+        )}
+      </ListLayout>
+
+      {formOpen && (
+        <Modal title="Новая стоянка" size="lg" onClose={() => setFormOpen(false)}>
+          {({ requestClose, setDirty }) => (
+            <ParkingForm onSaved={handleSaved} onCancel={requestClose} onDirtyChange={setDirty} />
           )}
-        </>
+        </Modal>
       )}
     </section>
   );

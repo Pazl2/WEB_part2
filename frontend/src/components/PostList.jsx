@@ -1,91 +1,85 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { fetchPosts, addPost, updatePost, deletePost, getErrorMessage } from '../api';
-import useDebounce from '../hooks/useDebounce';
-import Spinner from './Spinner';
-import ErrorBox from './ErrorBox';
+import { fetchPosts, deletePost, getErrorMessage } from '../api';
+import useUrlParams from '../hooks/useUrlParams';
+import useSyncedInput from '../hooks/useSyncedInput';
+import useNotice from '../hooks/useNotice';
+import ListLayout from './ListLayout';
+import StateView from './StateView';
 import EmptyState from './EmptyState';
 import Notification from './Notification';
 import Select from './Select';
 import Comments from './Comments';
+import Modal from './Modal';
+import PostForm from './PostForm';
 
 const CATEGORIES = ['Общее', 'Границы', 'Стоянки', 'Дороги'];
-const CATEGORY_OPTIONS = CATEGORIES.map((c) => ({ value: c, label: c }));
-const FILTER_OPTIONS = [{ value: 'Все', label: 'Все категории' }, ...CATEGORY_OPTIONS];
+const FILTER_OPTIONS = [
+  { value: '', label: 'Все категории' },
+  ...CATEGORIES.map((c) => ({ value: c, label: c })),
+];
 const SORT_OPTIONS = [
   { value: 'new', label: 'Сначала новые' },
   { value: 'old', label: 'Сначала старые' },
 ];
-const EMPTY_FORM = { title: '', content: '', category: 'Общее', tags: '' };
 const PAGE_SIZE = 10;
 const EMPTY_META = { total: 0, totalPages: 1, categoryCounts: {} };
 
-const parseTags = (value) => [
-  ...new Set(
-    value
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean)
-  ),
-];
+// Фильтры и номер страницы хранятся в адресной строке: ?search=...&category=...&sort=...&tag=...&page=2
+const URL_DEFAULTS = { search: '', category: '', sort: 'new', tag: '', page: 1 };
 
 export default function PostList({ token, user, socket, onAuthLost }) {
+  const [params, updateParams] = useUrlParams(URL_DEFAULTS);
+  // Значения из адреса проверяем: неизвестная категория или сортировка заменяются на «все» / «новые»
+  const category = CATEGORIES.includes(params.category) ? params.category : '';
+  const sort = SORT_OPTIONS.some((o) => o.value === params.sort) ? params.sort : 'new';
+  const { search, tag, page } = params;
+
   const [posts, setPosts] = useState([]);
   const [meta, setMeta] = useState(EMPTY_META);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [syncing, setSyncing] = useState(0);
-  const [notice, setNotice] = useState(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [editingId, setEditingId] = useState(null);
-  const [filter, setFilter] = useState('Все');
-  const [sort, setSort] = useState('new');
-  const [search, setSearch] = useState('');
-  const [tag, setTag] = useState('');
-  const [pageState, setPageState] = useState({ key: '', page: 1 });
+  // null — окно закрыто; { post: null } — новый пост; { post } — редактирование
+  const [modal, setModal] = useState(null);
+  const { notice, notify, closeNotice } = useNotice();
 
-  const debouncedSearch = useDebounce(search, 500);
   const requestId = useRef(0);
 
-  // Поиск, тег, категория и сортировка выполняются на сервере. Номер страницы привязан
-  // к набору этих параметров: при смене любого из них страница сама становится первой,
-  // и лишнего запроса со старым номером страницы не будет.
-  const filtersKey = JSON.stringify([debouncedSearch, tag, filter, sort]);
-  const page = pageState.key === filtersKey ? pageState.page : 1;
-  const goToPage = (next) => setPageState({ key: filtersKey, page: next });
-
-  const query = useMemo(
-    () => ({
-      search: debouncedSearch,
-      tag,
-      category: filter === 'Все' ? '' : filter,
-      sort,
-      page,
-      limit: PAGE_SIZE,
-    }),
-    [debouncedSearch, tag, filter, sort, page]
+  const [searchInput, onSearchChange] = useSyncedInput(
+    search,
+    useCallback((value) => updateParams({ search: value.trim() }), [updateParams])
   );
 
-  // silent: обновить данные без спиннера (после создания, правки и удаления поста)
-  const reload = useCallback(async (params, { silent = false } = {}) => {
-    const id = ++requestId.current;
-    if (!silent) {
-      setLoading(true);
-      setError(null);
-    }
-    try {
-      const res = await fetchPosts(params);
-      if (id !== requestId.current) return;
-      const { items, total, totalPages, categoryCounts } = res.data;
-      setPosts(items);
-      setMeta({ total, totalPages, categoryCounts });
-      setError(null);
-    } catch (err) {
-      if (id !== requestId.current) return;
-      if (!silent) setError(getErrorMessage(err));
-    } finally {
-      if (!silent && id === requestId.current) setLoading(false);
-    }
-  }, []);
+  const query = useMemo(
+    () => ({ search, tag, category, sort, page, limit: PAGE_SIZE }),
+    [search, tag, category, sort, page]
+  );
+
+  // silent: обновить данные без спиннера (после сохранения, удаления и событий сокета)
+  const reload = useCallback(
+    async (requestParams, { silent = false } = {}) => {
+      const id = ++requestId.current;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const res = await fetchPosts(requestParams);
+        if (id !== requestId.current) return;
+        const { items, total, totalPages, categoryCounts } = res.data;
+        setPosts(items);
+        setMeta({ total, totalPages, categoryCounts });
+        setError(null);
+        // Страница из адреса больше, чем есть на самом деле (старая ссылка, удалённые посты)
+        if (totalPages >= 1 && requestParams.page > totalPages) updateParams({ page: totalPages });
+      } catch (err) {
+        if (id !== requestId.current) return;
+        if (!silent) setError(getErrorMessage(err));
+      } finally {
+        if (!silent && id === requestId.current) setLoading(false);
+      }
+    },
+    [updateParams]
+  );
 
   useEffect(() => {
     reload(query);
@@ -93,10 +87,10 @@ export default function PostList({ token, user, socket, onAuthLost }) {
 
   // Актуальные значения для обработчиков сокета (чтобы не переподписываться при каждом вводе)
   const queryRef = useRef(query);
-  const editingIdRef = useRef(editingId);
+  const modalRef = useRef(modal);
   useEffect(() => {
     queryRef.current = query;
-    editingIdRef.current = editingId;
+    modalRef.current = modal;
   });
 
   // Уведомления в реальном времени (WebSocket). Комментарии и лайки применяются к ленте
@@ -110,7 +104,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
       timer = setTimeout(() => reload(queryRef.current, { silent: true }), 300);
     };
     const info = (e, text) => {
-      if (!user || e.actorId !== user.id) setNotice({ type: 'info', text });
+      if (!user || e.actorId !== user.id) notify(text, 'info');
     };
     const patchPost = (postId, change) =>
       setPosts((prev) => prev.map((p) => (p.id === postId ? change(p) : p)));
@@ -125,10 +119,9 @@ export default function PostList({ token, user, socket, onAuthLost }) {
         refresh();
       },
       'post:deleted': (e) => {
-        if (editingIdRef.current === e.id) {
-          setForm(EMPTY_FORM);
-          setEditingId(null);
-        }
+        // Пост, который сейчас редактируется в окне, удалили — закрываем окно
+        const current = modalRef.current;
+        if (current && current.post && current.post.id === e.id) setModal(null);
         info(e, `Пост «${e.title}» удалён`);
         refresh();
       },
@@ -154,20 +147,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
       clearTimeout(timer);
       for (const [event, handler] of Object.entries(handlers)) socket.off(event, handler);
     };
-  }, [socket, user, reload]);
-
-  const closeNotice = useCallback(() => setNotice(null), []);
-
-  const notify = (text, type = 'error') => setNotice({ text, type });
-
-  const track = async (request) => {
-    setSyncing((c) => c + 1);
-    try {
-      return await request();
-    } finally {
-      setSyncing((c) => c - 1);
-    }
-  };
+  }, [socket, user, reload, notify]);
 
   const handleFailure = (err, prefix) => {
     // 401 — токен недействителен, выходим из аккаунта.
@@ -177,86 +157,16 @@ export default function PostList({ token, user, socket, onAuthLost }) {
     notify(`${prefix}: ${getErrorMessage(err)}`);
   };
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
-  };
+  const closeModal = useCallback(() => setModal(null), []);
 
-  const resetForm = () => {
-    setForm(EMPTY_FORM);
-    setEditingId(null);
-  };
-
-  const createPost = async (data) => {
-    const tempId = Date.now();
-    const optimistic = {
-      id: tempId,
-      ...data,
-      author: user ? user.username : '',
-      userId: user ? user.id : null,
-      comments: [],
-      createdAt: new Date().toISOString(),
-      pending: true,
-    };
-    // Новый пост попадает в начало первой страницы; на остальных страницах его
-    // просто не видно, его покажет синхронизация после ответа сервера.
-    const showOptimistic = page === 1 && sort === 'new';
-    if (showOptimistic) setPosts((prev) => [optimistic, ...prev]);
-    resetForm();
-
-    try {
-      const res = await track(() => addPost(data));
-      if (showOptimistic) {
-        setPosts((prev) => prev.map((p) => (p.id === tempId ? res.data : p)));
-      }
-      reload(query, { silent: true });
-    } catch (err) {
-      if (showOptimistic) setPosts((prev) => prev.filter((p) => p.id !== tempId));
-      handleFailure(err, 'Не удалось добавить пост');
-    }
-  };
-
-  const editPost = async (id, data) => {
-    const previous = posts.find((p) => p.id === id);
-    setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, ...data } : p)));
-    resetForm();
-
-    try {
-      const res = await track(() => updatePost(id, data));
-      setPosts((prev) => prev.map((p) => (p.id === id ? res.data : p)));
-      // категория могла измениться, и пост выпал из текущего фильтра
-      reload(query, { silent: true });
-    } catch (err) {
-      setPosts((prev) => prev.map((p) => (p.id === id ? previous : p)));
-      handleFailure(err, 'Не удалось сохранить изменения');
-    }
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const data = {
-      title: form.title.trim(),
-      content: form.content.trim(),
-      category: form.category,
-      tags: parseTags(form.tags),
-    };
-    if (!data.title || !data.content) return;
-
-    if (editingId !== null) {
-      editPost(editingId, data);
-    } else {
-      createPost(data);
-    }
-  };
-
-  const startEdit = (post) => {
-    setEditingId(post.id);
-    setForm({
-      title: post.title,
-      content: post.content,
-      category: post.category,
-      tags: (post.tags || []).join(', '),
-    });
+  // Пост сохранён: окно закрывается, лента обновляется, показывается уведомление
+  const handleSaved = () => {
+    const wasEdit = Boolean(modal && modal.post);
+    setModal(null);
+    notify(wasEdit ? 'Изменения сохранены' : 'Пост добавлен', 'success');
+    // Новый пост попадает в начало первой страницы — переходим к ней
+    if (!wasEdit && page !== 1) updateParams({ page: 1 });
+    else reload(query, { silent: true });
   };
 
   const updatePostInList = (updated) => {
@@ -267,12 +177,12 @@ export default function PostList({ token, user, socket, onAuthLost }) {
     const index = posts.findIndex((p) => p.id === id);
     const removed = posts[index];
     setPosts((prev) => prev.filter((p) => p.id !== id));
-    if (editingId === id) resetForm();
 
     try {
-      await track(() => deletePost(id));
+      await deletePost(id);
+      notify('Пост удалён', 'success');
       if (posts.length === 1 && page > 1) {
-        goToPage(page - 1); // удалили последний пост страницы — переходим на предыдущую
+        updateParams({ page: page - 1 }); // удалили последний пост страницы — переходим на предыдущую
       } else {
         reload(query, { silent: true });
       }
@@ -298,103 +208,74 @@ export default function PostList({ token, user, socket, onAuthLost }) {
   }));
   const allCount = countByCategory.reduce((sum, c) => sum + c.count, 0);
 
-  return (
-    <div className="page">
-      <Notification notice={notice} onClose={closeNotice} />
+  const activeFilters = [search, category, tag, sort !== 'new'].filter(Boolean).length;
+  const resetFilters = () => updateParams({ search: '', category: '', sort: 'new', tag: '' });
 
-      <section className="intro">
-        <h1>Лента постов</h1>
-        <p>Делитесь опытом с коллегами: границы, стоянки, дороги.</p>
-      </section>
-
-      {token && (
-        <form className="card form" onSubmit={handleSubmit}>
-          <h2>{editingId !== null ? 'Редактирование поста' : 'Новый пост'}</h2>
-          <div className="form-row">
-            <input
-              name="title"
-              value={form.title}
-              onChange={handleChange}
-              placeholder="Заголовок"
-            />
-            <Select
-              label="Категория поста"
-              value={form.category}
-              options={CATEGORY_OPTIONS}
-              onChange={(category) => setForm((prev) => ({ ...prev, category }))}
-            />
-          </div>
-          <textarea
-            name="content"
-            value={form.content}
-            onChange={handleChange}
-            placeholder="Текст поста"
-            rows={3}
-          />
-          <input
-            name="tags"
-            value={form.tags}
-            onChange={handleChange}
-            placeholder="Теги через запятую (например: граница, важный)"
-          />
-          <div className="form-actions">
-            <button type="submit" className="btn btn-primary">
-              {editingId !== null ? 'Сохранить' : 'Добавить'}
-            </button>
-            {editingId !== null && (
-              <button type="button" className="btn btn-secondary" onClick={resetForm}>
-                Отмена
-              </button>
-            )}
-            {syncing > 0 && (
-              <span className="syncing">
-                <span className="spinner spinner-small" />
-                Синхронизация с сервером...
-              </span>
-            )}
-          </div>
-        </form>
-      )}
-
-      <div className="toolbar">
+  const filters = (
+    <>
+      <label className="field">
+        <span>Поиск</span>
         <input
           type="search"
-          className="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={searchInput}
+          onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Поиск по постам"
         />
+      </label>
+      <div className="field">
+        <span>Категория</span>
         <Select
           label="Категория"
-          value={filter}
+          value={category}
           options={FILTER_OPTIONS}
-          onChange={setFilter}
+          onChange={(value) => updateParams({ category: value })}
         />
-        <Select label="Сортировка" value={sort} options={SORT_OPTIONS} onChange={setSort} />
       </div>
-
+      <div className="field">
+        <span>Сортировка</span>
+        <Select label="Сортировка" value={sort} options={SORT_OPTIONS} onChange={(value) => updateParams({ sort: value })} />
+      </div>
       {tag && (
-        <div className="stats">
-          <span className="chip chip-tag">
-            Тег: #{tag}
+        <div className="field">
+          <span>Тег</span>
+          <span className="chip chip-tag filters-tag">
+            #{tag}
             <button
               type="button"
               className="chip-close"
               aria-label="Сбросить фильтр по тегу"
-              onClick={() => setTag('')}
+              onClick={() => updateParams({ tag: '' })}
             >
               ×
             </button>
           </span>
         </div>
       )}
+    </>
+  );
 
-      {loading ? (
-        <Spinner />
-      ) : error ? (
-        <ErrorBox message={error} onRetry={() => reload(query)} />
-      ) : (
-        <>
+  return (
+    <div className="page forum-page">
+      <Notification notice={notice} onClose={closeNotice} />
+
+      <section className="intro page-intro">
+        <div>
+          <h1>Лента постов</h1>
+          <p>Делитесь опытом с коллегами: границы, стоянки, дороги.</p>
+        </div>
+        {token && (
+          <button type="button" className="btn btn-primary" onClick={() => setModal({ post: null })}>
+            Новый пост
+          </button>
+        )}
+      </section>
+
+      <ListLayout filters={filters} activeCount={activeFilters} onReset={resetFilters}>
+        <StateView
+          loading={loading}
+          error={error}
+          onRetry={() => reload(query)}
+        >
           <div className="stats">
             <span className="chip chip-strong">Всего: {allCount}</span>
             <span className="chip chip-strong">Найдено: {meta.total}</span>
@@ -410,7 +291,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
           ) : (
             <ul className="list">
               {posts.map((p) => (
-                <li key={p.id} className={p.pending ? 'card post post-pending' : 'card post'}>
+                <li key={p.id} className="card post">
                   <div className="post-head">
                     <h3>{p.title}</h3>
                     <span className="badge">{p.category}</span>
@@ -423,7 +304,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
                           key={t}
                           type="button"
                           className={t === tag ? 'tag tag-active' : 'tag'}
-                          onClick={() => setTag(t === tag ? '' : t)}
+                          onClick={() => updateParams({ tag: t === tag ? '' : t })}
                         >
                           #{t}
                         </button>
@@ -433,22 +314,13 @@ export default function PostList({ token, user, socket, onAuthLost }) {
                   <div className="post-foot">
                     <small>
                       {p.author} · {new Date(p.createdAt).toLocaleDateString('ru-RU')}
-                      {p.pending && ' · сохраняется...'}
                     </small>
                     {token && canModify(p) && (
                       <div className="post-buttons">
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          disabled={p.pending}
-                          onClick={() => startEdit(p)}
-                        >
+                        <button className="btn btn-secondary btn-sm" onClick={() => setModal({ post: p })}>
                           Редактировать
                         </button>
-                        <button
-                          className="btn btn-danger-outline btn-sm"
-                          disabled={p.pending}
-                          onClick={() => removePost(p.id)}
-                        >
+                        <button className="btn btn-danger-outline btn-sm" onClick={() => removePost(p.id)}>
                           Удалить
                         </button>
                       </div>
@@ -458,7 +330,7 @@ export default function PostList({ token, user, socket, onAuthLost }) {
                     post={p}
                     token={token}
                     user={user}
-                    disabled={Boolean(p.pending)}
+                    disabled={false}
                     onUpdate={updatePostInList}
                     onFailure={handleFailure}
                   />
@@ -468,12 +340,12 @@ export default function PostList({ token, user, socket, onAuthLost }) {
           )}
 
           {meta.totalPages > 1 && (
-            <div className="pager">
+            <div className="pager" role="navigation" aria-label="Страницы ленты">
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={page <= 1}
-                onClick={() => goToPage(page - 1)}
+                onClick={() => updateParams({ page: page - 1 }, { replace: false })}
               >
                 ← Назад
               </button>
@@ -484,13 +356,21 @@ export default function PostList({ token, user, socket, onAuthLost }) {
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={page >= meta.totalPages}
-                onClick={() => goToPage(page + 1)}
+                onClick={() => updateParams({ page: page + 1 }, { replace: false })}
               >
                 Вперёд →
               </button>
             </div>
           )}
-        </>
+        </StateView>
+      </ListLayout>
+
+      {modal && (
+        <Modal title={modal.post ? 'Редактирование поста' : 'Новый пост'} onClose={closeModal}>
+          {({ requestClose, setDirty }) => (
+            <PostForm post={modal.post} onSaved={handleSaved} onCancel={requestClose} onDirtyChange={setDirty} />
+          )}
+        </Modal>
       )}
     </div>
   );

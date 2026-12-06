@@ -27,6 +27,8 @@ export default function Select({ value, options, onChange, label }) {
 
   const handleKeyDown = (e) => {
     if (e.key === 'Escape' || e.key === 'Tab') {
+      // Esc при открытом списке закрывает только список (а не модальное окно вокруг него)
+      if (e.key === 'Escape' && open) e.stopPropagation();
       setOpen(false);
       return;
     }

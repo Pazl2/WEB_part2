@@ -6,6 +6,8 @@ import Chat from './Chat';
 import useSocket from '../hooks/useSocket';
 import { useAuth } from '../context/useAuth';
 import '../styles/nav.css';
+import '../styles/layout.css';
+import '../styles/states.css';
 
 // Общий каркас всех страниц: шапка с навигацией, содержимое маршрута, окно входа и чат.
 export default function Layout() {

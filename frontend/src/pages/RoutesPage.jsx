@@ -1,14 +1,20 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { fetchRoutes, getErrorMessage } from '../api';
+import { Link } from 'react-router-dom';
+import { fetchRoutes } from '../api';
 import { useAuth } from '../context/useAuth';
-import useDebounce from '../hooks/useDebounce';
-import Spinner from '../components/Spinner';
-import ErrorBox from '../components/ErrorBox';
-import EmptyState from '../components/EmptyState';
-import { isCanceled } from '../utils/parkings';
+import useAsyncData from '../hooks/useAsyncData';
+import useDocumentTitle from '../hooks/useDocumentTitle';
+import useNotice from '../hooks/useNotice';
+import useUrlParams from '../hooks/useUrlParams';
+import useSyncedInput from '../hooks/useSyncedInput';
+import ListLayout from '../components/ListLayout';
+import StateView from '../components/StateView';
+import Notification from '../components/Notification';
+import Modal from '../components/Modal';
+import RouteForm from '../components/RouteForm';
 import DifficultyBadge from '../components/DifficultyBadge';
 import { DIFFICULTIES, formatDistance, getRouteId } from '../utils/routes';
+import { canManageRoutes } from '../utils/permissions';
 import '../styles/routes.css';
 import '../styles/responsive.css';
 
@@ -19,211 +25,202 @@ const SORT_OPTIONS = [
   { value: 'long', label: 'Сначала длиннее' },
 ];
 const PAGE_SIZE = 9;
-const EMPTY_META = { total: 0, totalPages: 1, countries: [] };
+
+// Фильтры и номер страницы хранятся в адресной строке
+const URL_DEFAULTS = { search: '', country: '', difficulty: '', sort: 'new', page: 1 };
 
 export default function RoutesPage() {
-  const { token, logout, openAuth } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = canManageRoutes(user);
+  useDocumentTitle('Маршруты');
 
-  const [routes, setRoutes] = useState([]);
-  const [meta, setMeta] = useState(EMPTY_META);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [retry, setRetry] = useState(0);
+  const [params, updateParams] = useUrlParams(URL_DEFAULTS);
+  const { search, country, page } = params;
+  // Значения из адреса проверяем: неизвестная сортировка или сложность заменяются на «любая» / «новые»
+  const sort = SORT_OPTIONS.some((o) => o.value === params.sort) ? params.sort : 'new';
+  const difficulty = DIFFICULTIES.includes(params.difficulty) ? params.difficulty : '';
 
-  const [search, setSearch] = useState('');
-  const [country, setCountry] = useState('');
-  const [difficulty, setDifficulty] = useState('');
-  const [sort, setSort] = useState('new');
-  const [pageState, setPageState] = useState({ key: '', page: 1 });
+  const [formOpen, setFormOpen] = useState(false);
+  const { notice, notify, closeNotice } = useNotice();
 
-  const debouncedSearch = useDebounce(search, 500);
-
-  // Номер страницы привязан к набору фильтров: при смене любого из них
-  // страница сама становится первой
-  const filtersKey = JSON.stringify([debouncedSearch, country, difficulty, sort]);
-  const page = pageState.key === filtersKey ? pageState.page : 1;
-  const goToPage = (next) => setPageState({ key: filtersKey, page: next });
+  const [searchInput, onSearchChange] = useSyncedInput(
+    search,
+    useCallback((value) => updateParams({ search: value.trim() }), [updateParams])
+  );
 
   const query = useMemo(
-    () => ({ search: debouncedSearch, country, difficulty, sort, page, limit: PAGE_SIZE }),
-    [debouncedSearch, country, difficulty, sort, page]
+    () => ({ search, country, difficulty, sort, page, limit: PAGE_SIZE }),
+    [search, country, difficulty, sort, page]
   );
 
-  // Загрузка списка. Защита от гонки: старый запрос отменяется (AbortController),
-  // а флаг актуальности (isActual) не даёт применить устаревший ответ
-  const load = useCallback(
-    async (params, signal, isActual) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetchRoutes(params, { signal });
-        if (!isActual()) return;
-        const { items, total, totalPages, countries } = res.data;
-        setRoutes(items);
-        setMeta({ total, totalPages, countries: countries || [] });
-      } catch (err) {
-        if (isCanceled(err) || !isActual()) return;
-        // 401 — токен недействителен, выходим из аккаунта
-        if (err.response && err.response.status === 401) logout();
-        setError(getErrorMessage(err));
-      } finally {
-        if (isActual()) setLoading(false);
-      }
-    },
-    [logout]
+  const { data, loading, error, reload, refresh } = useAsyncData(
+    (signal) => fetchRoutes(query, { signal }).then((res) => res.data),
+    query
   );
+  const routes = data ? data.items : [];
+  const total = data ? data.total : 0;
+  const totalPages = data ? data.totalPages : 1;
+  const countries = data && data.countries ? data.countries : [];
 
+  // Страница из адреса больше, чем есть на самом деле (старая ссылка, удалённые маршруты)
   useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
-    load(query, controller.signal, () => !cancelled);
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [query, load, retry]);
-
-  useEffect(() => {
-    document.title = 'Маршруты — EuroTruck';
-  }, []);
-
-  // Гость вместо перехода получает окно входа
-  const handleAdd = () => {
-    if (!token) {
-      openAuth();
-      return;
+    if (!loading && !error && data && data.totalPages >= 1 && page > data.totalPages) {
+      updateParams({ page: data.totalPages });
     }
-    navigate('/routes/new');
+  }, [loading, error, data, page, updateParams]);
+
+  // Маршрут сохранён: окно закрывается, список обновляется, показывается уведомление
+  const handleSaved = () => {
+    setFormOpen(false);
+    notify('Маршрут добавлен', 'success');
+    refresh();
   };
 
   // Если выбранной страны уже нет в списке, оставляем её в выпадающем списке
-  const countryOptions =
-    country && !meta.countries.includes(country) ? [country, ...meta.countries] : meta.countries;
+  const countryOptions = country && !countries.includes(country) ? [country, ...countries] : countries;
+
+  const activeFilters = [search, country, difficulty, sort !== 'new'].filter(Boolean).length;
+  const resetFilters = () => updateParams({ search: '', country: '', difficulty: '', sort: 'new' });
+
+  const filters = (
+    <>
+      <label className="field">
+        <span>Поиск</span>
+        <input
+          type="search"
+          value={searchInput}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder="Название, описание, города, автор"
+        />
+      </label>
+
+      <label className="field">
+        <span>Страна</span>
+        <select className="routes-select" value={country} onChange={(e) => updateParams({ country: e.target.value })}>
+          <option value="">Все страны</option>
+          {countryOptions.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="field">
+        <span>Сложность</span>
+        <select
+          className="routes-select"
+          value={difficulty}
+          onChange={(e) => updateParams({ difficulty: e.target.value })}
+        >
+          <option value="">Любая</option>
+          {DIFFICULTIES.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="field">
+        <span>Сортировка</span>
+        <select className="routes-select" value={sort} onChange={(e) => updateParams({ sort: e.target.value })}>
+          {SORT_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
+  );
 
   return (
     <section className="page module-page">
-      <div className="intro routes-intro">
+      <Notification notice={notice} onClose={closeNotice} />
+
+      <div className="intro page-intro">
         <div>
           <h1>Маршруты</h1>
           <p>Проверенные маршруты рейсов с отметками стоянок</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={handleAdd}>
-          Добавить маршрут
-        </button>
+        {isAdmin && (
+          <button type="button" className="btn btn-primary" onClick={() => setFormOpen(true)}>
+            Добавить маршрут
+          </button>
+        )}
       </div>
 
-      <div className="card routes-filters">
-        <label className="field routes-filter-wide">
-          <span>Поиск</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Название, описание, города, автор"
-          />
-        </label>
-
-        <label className="field">
-          <span>Страна</span>
-          <select className="routes-select" value={country} onChange={(e) => setCountry(e.target.value)}>
-            <option value="">Все страны</option>
-            {countryOptions.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="field">
-          <span>Сложность</span>
-          <select className="routes-select" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
-            <option value="">Любая</option>
-            {DIFFICULTIES.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="field">
-          <span>Сортировка</span>
-          <select className="routes-select" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {SORT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {loading ? (
-        <Spinner />
-      ) : error ? (
-        <ErrorBox message={error} onRetry={() => setRetry((n) => n + 1)} />
-      ) : (
-        <>
+      <ListLayout filters={filters} activeCount={activeFilters} onReset={resetFilters} scrollable>
+        <StateView
+          loading={loading}
+          error={error}
+          onRetry={reload}
+          isEmpty={routes.length === 0}
+          emptyText="Маршрутов не найдено"
+        >
           <div className="stats" aria-live="polite">
-            <span className="chip chip-strong">Найдено: {meta.total}</span>
+            <span className="chip chip-strong">Найдено: {total}</span>
           </div>
 
-          {routes.length === 0 ? (
-            <EmptyState>Маршрутов не найдено</EmptyState>
-          ) : (
-            <ul className="route-grid">
-              {routes.map((r) => (
-                <li key={getRouteId(r)}>
-                  <Link to={`/routes/${getRouteId(r)}`} className="card route-card">
-                    <div className="route-card-head">
-                      <h3>{r.title}</h3>
-                      <DifficultyBadge difficulty={r.difficulty} />
-                    </div>
-                    <p className="route-cities">
-                      {r.fromCity} → {r.toCity}
-                    </p>
-                    <p className="route-distance">{formatDistance(r.distanceKm)}</p>
-                    <div className="route-tags">
-                      {(r.countries || []).map((c) => (
-                        <span key={c} className="chip">
-                          {c}
-                        </span>
-                      ))}
-                    </div>
-                    <p className="route-meta">Стоянок: {(r.parkings || []).length}</p>
-                    <small className="route-meta">Автор: {r.user ? r.user.username : r.author || 'неизвестен'}</small>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul className="route-grid">
+            {routes.map((r) => (
+              <li key={getRouteId(r)}>
+                <Link to={`/routes/${getRouteId(r)}`} className="card route-card">
+                  <div className="route-card-head">
+                    <h3>{r.title}</h3>
+                    <DifficultyBadge difficulty={r.difficulty} />
+                  </div>
+                  <p className="route-cities">
+                    {r.fromCity} → {r.toCity}
+                  </p>
+                  <p className="route-distance">{formatDistance(r.distanceKm)}</p>
+                  <div className="route-tags">
+                    {(r.countries || []).map((c) => (
+                      <span key={c} className="chip">
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="route-meta">Стоянок: {(r.parkings || []).length}</p>
+                  <small className="route-meta">Автор: {r.user ? r.user.username : r.author || 'неизвестен'}</small>
+                </Link>
+              </li>
+            ))}
+          </ul>
 
-          {meta.totalPages > 1 && (
+          {totalPages > 1 && (
             <div className="pager" role="navigation" aria-label="Страницы списка">
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={page <= 1}
-                onClick={() => goToPage(page - 1)}
+                onClick={() => updateParams({ page: page - 1 }, { replace: false })}
               >
                 ← Назад
               </button>
               <span className="pager-info">
-                Страница {page} из {meta.totalPages}
+                Страница {page} из {totalPages}
               </span>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                disabled={page >= meta.totalPages}
-                onClick={() => goToPage(page + 1)}
+                disabled={page >= totalPages}
+                onClick={() => updateParams({ page: page + 1 }, { replace: false })}
               >
                 Вперёд →
               </button>
             </div>
           )}
-        </>
+        </StateView>
+      </ListLayout>
+
+      {formOpen && (
+        <Modal title="Новый маршрут" size="lg" onClose={() => setFormOpen(false)}>
+          {({ requestClose, setDirty }) => (
+            <RouteForm onSaved={handleSaved} onCancel={requestClose} onDirtyChange={setDirty} />
+          )}
+        </Modal>
       )}
     </section>
   );
